@@ -1,3 +1,32 @@
+# LiveContainer Home
+
+Uma versão independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer) com um ecrã inicial para iPhone e iPad. Baseada na versão 3.8.15, revisão [5c4900e](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0). Alterações de 17 de dezembro de 2026 distribuídas com a [licença AGPL-3.0](LICENSE).
+
+## Começar
+
+1. Toca em **+** para escolher um ficheiro IPA, usar uma ligação ou abrir **Fontes**.
+2. Toca no ícone de uma app para a abrir. Desliza para mudar de página.
+3. Mantém o ícone premido para escolher um contentor, usar **Multitarefa**, fixar a app na Dock ou abrir as definições dessa app.
+4. Em **… → Personalizar**, escolhe um fundo, ajusta a luminosidade ou muda o tamanho dos ícones. Para mudar a ordem, usa **… → Organizar apps** e confirma a nova ordem.
+
+A Dock aceita até quatro apps. Os atalhos que dão lugar às apps continuam disponíveis em **…**. A pesquisa também encontra as apps da Dock. As apps ocultas continuam na **Lista completa de apps**, com a autenticação e os gestos originais. Toca na casa na barra superior para regressar ao ecrã inicial.
+
+O modo completo mantém os separadores e as opções avançadas. Em iOS 15, a barra de separadores também fica visível no ecrã inicial. A multitarefa requer iOS ou iPadOS 16 ou posterior e as extensões da app. Se a multitarefa estiver definida como modo de abertura padrão, o menu de pressão longa mostra a opção de abertura normal.
+
+## Instalação e compilação
+
+Usa a secção **Releases** desta fork para obter a versão Home. Escolhe uma das variantes, com ou sem SideStore. A instalação precisa de assinatura através de um método compatível. Mantém as extensões e faz uma cópia dos dados antes de substituir outra instalação com o mesmo identificador.
+
+O workflow **LiveContainer Home** no GitHub Actions compila as duas variantes. Só publica a versão `home-v1.0.0` quando executado em `main` com **publish** ativo. O Codemagic executa os mesmos testes e prepara os ficheiros sem publicar. A publicação inclui o código da revisão compilada, o submódulo fixado e as somas SHA-256.
+
+Para compilar numa cópia Git limpa em macOS com Xcode 27.2 e Homebrew, inicializa os submódulos e executa `bash HomeBuild/build.sh`. Os testes de lógica também correm em Linux com Swift e Python 3 através de `bash HomeTests/run.sh`. A [lista de testes em dispositivo](HomeTests/DEVICE.md) identifica o que ainda exige verificação em iPhone ou iPad.
+
+---
+
+## Documentação original
+
+Os exemplos, imagens e ligações de transferência abaixo dizem respeito ao projeto original.
+
 <div align="center">
    <img width="217" height="217" src="./screenshots/livecontainer_icon.png" alt="Logo">
 </div>
