@@ -1,0 +1,266 @@
+// LiveContainer Home • 2026-12-17
+import SwiftUI
+import PhotosUI
+import ImageIO
+import UniformTypeIdentifiers
+
+enum LCHomeTheme: String, CaseIterable {
+    case tide, dusk, forest, midnight, photo
+
+    var name: String { "lc.home.\(rawValue)".loc }
+
+    var colors: [Color] {
+        switch self {
+        case .tide, .photo:
+            return [Color(red: 0.06, green: 0.14, blue: 0.43),
+                    Color(red: 0.09, green: 0.41, blue: 0.89),
+                    Color(red: 0.12, green: 0.85, blue: 0.86)]
+        case .dusk:
+            return [Color(red: 0.23, green: 0.10, blue: 0.38),
+                    Color(red: 0.83, green: 0.25, blue: 0.45),
+                    Color(red: 1, green: 0.64, blue: 0.35)]
+        case .forest:
+            return [Color(red: 0.02, green: 0.18, blue: 0.20),
+                    Color(red: 0.02, green: 0.49, blue: 0.40),
+                    Color(red: 0.62, green: 0.89, blue: 0.52)]
+        case .midnight:
+            return [Color(white: 0.03), Color(white: 0.12), Color(white: 0.28)]
+        }
+    }
+}
+
+struct LCHomeWallpaper: View {
+    let theme: LCHomeTheme
+    let image: UIImage?
+    let dim: Double
+
+    var body: some View {
+        GeometryReader { proxy in
+            let size = proxy.size
+            let scale = max(size.width, size.height)
+            let colors = theme.colors
+            ZStack {
+                if theme == .photo, let image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: size.width, height: size.height)
+                } else {
+                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Circle()
+                        .fill(LinearGradient(colors: [colors[2], colors[1].opacity(0.1)],
+                                             startPoint: .bottomLeading, endPoint: .topTrailing))
+                        .frame(width: scale * 1.28, height: scale * 1.28)
+                        .position(x: size.width * 1.07, y: size.height * 0.14)
+                    Circle()
+                        .fill(LinearGradient(colors: [colors[1].opacity(0.8), colors[0]],
+                                             startPoint: .top, endPoint: .center))
+                        .frame(width: scale * 1.42, height: scale * 1.42)
+                        .position(x: size.width * 0.29, y: size.height * 1.38)
+                }
+                Color.black.opacity(dim)
+            }
+            .frame(width: size.width, height: size.height)
+            .clipped()
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private enum LCHomePhoto {
+    static func location() throws -> URL {
+        try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                    appropriateFor: nil, create: true)
+            .appendingPathComponent("LCHomeWallpaper.jpg")
+    }
+
+    // Decode at display size directly from the picker file. The temporary
+    // file only exists within the item provider's completion handler.
+    static func save(_ sourceURL: URL) throws -> UIImage {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 2304,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let source = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
+              let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.9),
+              let image = UIImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
+        try data.write(to: location(), options: [.atomic, .completeFileProtection])
+        return image
+    }
+
+    static func load() -> UIImage? {
+        guard let url = try? location(), let data = try? Data(contentsOf: url) else { return nil }
+        return UIImage(data: data)
+    }
+
+    static func remove() throws {
+        let url = try location()
+        if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
+    }
+}
+
+final class LCHomePhotoStore: ObservableObject {
+    @Published private(set) var image: UIImage?
+    @Published private(set) var busy = false
+    @Published var error: String?
+    private var loaded = false
+
+    @MainActor func loadIfNeeded() async {
+        guard !loaded, !busy else { return }
+        busy = true
+        image = await Task.detached(priority: .userInitiated) { LCHomePhoto.load() }.value
+        loaded = true
+        busy = false
+    }
+
+    func choose(_ provider: NSItemProvider, onSuccess: @escaping () -> Void) {
+        busy = true
+        provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
+            let result = Result<UIImage, Error> {
+                if let error { throw error }
+                guard let url else { throw CocoaError(.fileReadCorruptFile) }
+                return try LCHomePhoto.save(url)
+            }
+            DispatchQueue.main.async {
+                self.busy = false
+                switch result {
+                case .success(let image):
+                    self.image = image
+                    self.loaded = true
+                    onSuccess()
+                case .failure(let error):
+                    self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    func remove() -> Bool {
+        do {
+            try LCHomePhoto.remove()
+            image = nil
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+}
+
+private struct LCHomePhotoPicker: UIViewControllerRepresentable {
+    let picked: (NSItemProvider?) -> Void
+
+    final class Coordinator: NSObject, PHPickerViewControllerDelegate {
+        let picked: (NSItemProvider?) -> Void
+        init(picked: @escaping (NSItemProvider?) -> Void) { self.picked = picked }
+        func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+            picked(results.first?.itemProvider)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(picked: picked) }
+
+    func makeUIViewController(context: Context) -> PHPickerViewController {
+        var config = PHPickerConfiguration()
+        config.filter = .images
+        config.selectionLimit = 1
+        let picker = PHPickerViewController(configuration: config)
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: PHPickerViewController, context: Context) {}
+}
+
+struct LCHomeStyleSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var photo: LCHomePhotoStore
+    @Binding var theme: LCHomeTheme
+    @Binding var dim: Double
+    @Binding var names: Bool
+    @Binding var large: Bool
+    @State private var choosing = false
+
+    var body: some View {
+        NavigationView {
+            Form {
+                Section {
+                    LCHomeWallpaper(theme: theme, image: photo.image, dim: dim)
+                        .frame(height: 164)
+                        .overlay {
+                            Label("lc.home.preview".loc, systemImage: "square.grid.2x2.fill")
+                                .font(.headline).foregroundColor(.white).shadow(radius: 3)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    HStack(spacing: 10) {
+                        ForEach(LCHomeTheme.allCases, id: \.self) { item in
+                            if item != .photo || photo.image != nil {
+                                Button {
+                                    theme = item
+                                } label: {
+                                    LCHomeWallpaper(theme: item, image: photo.image, dim: 0)
+                                        .frame(height: 56)
+                                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                        .overlay {
+                                            if item == theme {
+                                                Image(systemName: "checkmark.circle.fill")
+                                                    .foregroundColor(.white).shadow(radius: 2)
+                                            }
+                                        }
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(item.name)
+                                .accessibilityAddTraits(item == theme ? .isSelected : [])
+                            }
+                        }
+                    }
+                    if photo.busy {
+                        ProgressView()
+                    } else {
+                        Button { choosing = true } label: {
+                            Label("lc.home.choose".loc, systemImage: "photo.on.rectangle")
+                        }
+                        if photo.image != nil {
+                            Button("lc.home.remove".loc, role: .destructive) {
+                                if photo.remove(), theme == .photo { theme = .tide }
+                            }
+                        }
+                    }
+                    VStack(alignment: .leading) {
+                        Text("lc.home.shade".loc)
+                        Slider(value: $dim, in: 0...0.7) { Text("lc.home.shade".loc) }
+                    }
+                }
+                Section {
+                    Toggle("lc.home.large".loc, isOn: $large)
+                    Toggle("lc.home.names".loc, isOn: $names)
+                } footer: {
+                    Text("lc.home.hint".loc)
+                }
+            }
+            .navigationTitle("lc.home.style".loc)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("lc.common.done".loc) { dismiss() }.disabled(photo.busy)
+                }
+            }
+            .sheet(isPresented: $choosing) {
+                LCHomePhotoPicker { provider in
+                    choosing = false
+                    if let provider { photo.choose(provider) { theme = .photo } }
+                }
+            }
+            .alert("lc.common.error".loc, isPresented: Binding(
+                get: { photo.error != nil }, set: { if !$0 { photo.error = nil } }
+            )) {
+                Button("lc.common.ok".loc) { photo.error = nil }
+            } message: { Text(photo.error ?? "") }
+        }
+        .navigationViewStyle(.stack)
+        .interactiveDismissDisabled(photo.busy)
+    }
+}

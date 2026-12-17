@@ -5,6 +5,7 @@
 //  Created by s s on 2024/8/21.
 //
 
+// Modified for LiveContainer Home on 2026-12-17.
 import Combine
 import SwiftUI
 import UniformTypeIdentifiers
@@ -37,6 +38,7 @@ struct AppReplaceOption : Hashable {
 }
 
 struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
+    @State private var showsHome = true
     @State var didAppear = false
     // ipa choosing stuff
     @State var choosingIPA = false
@@ -83,7 +85,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     
     @State private var isViewAppeared = false
     
-    @ObservedObject var searchContext: SearchContext = SearchContext()
+    @StateObject private var searchContext = SearchContext()
     var sortedApps: [LCAppModel] {
         return sharedAppSortManager.sortedApps
     }
@@ -120,17 +122,9 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         _installOptions = State(initialValue: [])
     }
     
-    var body: some View {
-        NavigationView {
+    private var classicList: some View {
+        Group {
             ScrollView {
-                NavigationLink(
-                    destination: navigateTo,
-                    isActive: $isNavigationActive,
-                    label: {
-                        EmptyView()
-                })
-                .hidden()
-                
                 LazyVStack {
                     ForEach(filteredApps, id: \.self) { app in
                         LCAppBanner(appModel: app, delegate: self)
@@ -205,14 +199,18 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             }
             .navigationBarProgressBar(show:$installprogressVisible, progress: $installProgressPercentage)
             .coordinateSpace(name: "scroll")
-            .onAppear {
-                if !didAppear {
-                    onAppear()
-                }
-            }
-            
             .navigationTitle("lc.appList.myApps".loc)
+            .searchable(text: $searchContext.query)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        searchContext.query = ""
+                        showsHome = true
+                    } label: {
+                        Label("lc.home.title".loc, systemImage: "house.fill")
+                    }
+                    .accessibilityIdentifier("home.return")
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     if sharedModel.multiLCStatus != 2 {
                         if !installprogressVisible {
@@ -285,7 +283,55 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 }
             }
         }
+    }
+
+    private func performHomeAction(_ action: LCHomeAction) {
+        switch action {
+        case .list: showsHome = false
+        case .installFile: choosingIPA = true
+        case .installURL: Task { await startInstallFromUrl() }
+        case .web: Task { await onOpenWebViewTapped() }
+        case .organize: customSortViewPresent = true
+        case .help: helpPresent = true
+        case .sideStore: LCUtils.openSideStore(delegate: self)
+        case .multitasking:
+            if #available(iOS 16.1, *) {
+                openNavigationView(view: AnyView(LCMultitaskSettingView()))
+            }
+        case .tab(let tab): sharedModel.selectedTab = tab
+        }
+    }
+
+    private var appBrowser: some View {
+        NavigationView {
+            ZStack {
+                NavigationLink(destination: navigateTo?.navigationBarHidden(false), isActive: $isNavigationActive) {
+                    EmptyView()
+                }
+                .hidden()
+
+                if showsHome {
+                    LCHomeView(
+                        delegate: self,
+                        installing: installprogressVisible,
+                        progress: installProgressPercentage,
+                        perform: performHomeAction
+                    )
+                    .navigationBarHidden(true)
+                    .modifier(LCHomeChrome())
+                } else {
+                    classicList
+                }
+            }
+            .onAppear {
+                if !didAppear { onAppear() }
+            }
+        }
         .navigationViewStyle(StackNavigationViewStyle())
+    }
+
+    var body: some View {
+        appBrowser
         .alert("lc.common.error".loc, isPresented: $errorShow){
             Button("lc.common.ok".loc, action: {
             })
@@ -431,8 +477,6 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
                 Task { await installFromUrl(urlStr: installUrl.absoluteString) }
             }
         }
-        .searchable(text: $searchContext.query)
-
     }
     
     var JITEnablingModal : some View {
