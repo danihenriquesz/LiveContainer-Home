@@ -12,6 +12,8 @@ on:
 
 jobs:
   build:
+    # Home publishes separately. Retain the original jobs for manual use.
+    if: github.repository == 'LiveContainer/LiveContainer' || github.event_name == 'workflow_dispatch'
     name: Build using xcodebuild command
     runs-on: xcode-27
     env:

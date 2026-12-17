@@ -7,6 +7,8 @@ on:
 
 jobs:
   update-source:
+    # Home publishes separately. Retain the original jobs for manual use.
+    if: github.repository == 'LiveContainer/LiveContainer' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     permissions:

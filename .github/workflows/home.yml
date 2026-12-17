@@ -1,0 +1,81 @@
+name: LiveContainer Home
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish Home 1.0.0 on this fork after both packages pass validation
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: home-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    name: Test and build both iOS packages
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Build and verify
+        run: bash HomeBuild/build.sh
+      - name: Upload packages and source
+        uses: actions/upload-artifact@v7
+        with:
+          name: LiveContainer-Home
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    name: Publish Home 1.0.0
+    needs: archive
+    if: inputs.publish && github.ref == 'refs/heads/main' && github.repository != 'LiveContainer/LiveContainer'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: LiveContainer-Home
+          path: dist
+      - name: Validate downloaded files
+        working-directory: dist
+        run: |
+          sha256sum --check SHA256SUMS
+          test -s LiveContainer-Home.ipa
+          test -s LiveContainer-Home+SideStore.ipa
+          test -s LiveContainer-Home-Source.zip
+      - name: Create a versioned release on this fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<'END'
+          **LiveContainer Home 1.0.0** is an independent AGPL-3.0 fork of [LiveContainer](https://github.com/LiveContainer/LiveContainer).
+
+          Open apps with a tap. Hold an icon for multitasking, containers and Dock actions. Use **…** for the classic list, wallpaper and advanced controls.
+
+          - **LiveContainer-Home.ipa** is the standalone package.
+          - **LiveContainer-Home+SideStore.ipa** includes SideStore.
+          - **LiveContainer-Home-Source.zip** includes the pinned litehook source.
+
+          Install one variant using a compatible signing method. Keep the extensions when installing for multitasking on iOS/iPadOS 16 or later. These packages use the upstream bundle identifier. Back up your data before replacing an existing installation. CI checks the launcher logic and package contents. Device testing is pending.
+          END
+          gh release create home-v1.0.0 --repo "$GH_REPO" --target "$GITHUB_SHA" \
+            --title "LiveContainer Home 1.0.0" --notes-file notes.md \
+            dist/LiveContainer-Home.ipa dist/LiveContainer-Home+SideStore.ipa \
+            dist/LiveContainer-Home-Source.zip dist/SHA256SUMS
