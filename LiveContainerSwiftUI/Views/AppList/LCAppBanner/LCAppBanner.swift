@@ -5,6 +5,7 @@
 //  Created by s s on 2024/8/21.
 //
 
+// Modified for LiveContainer Home on 2026-12-17.
 import Foundation
 import SwiftUI
 import UIKit
@@ -25,20 +26,24 @@ struct LCAppBanner: UIViewControllerRepresentable {
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
     private let sharedModel = DataManager.shared.model
 
-    init(appModel: LCAppModel, delegate: LCAppBannerDelegate) {
+    private let homePin: LCHomePin?
+
+    init(appModel: LCAppModel, delegate: LCAppBannerDelegate, homePin: LCHomePin? = nil) {
+        self.homePin = homePin
         _model = ObservedObject(wrappedValue: appModel)
         self.delegate = delegate
     }
 
     func makeUIViewController(context: Context) -> UIViewController {
-        let viewController = LCAppBannerViewController(delegate: delegate, config: LCAppBannerConfiguration(model: model, dynamicColors: dynamicColors, darkModeIcon: darkModeIcon))
-        return viewController
+        let config = LCAppBannerConfiguration(model: model, dynamicColors: dynamicColors, darkModeIcon: darkModeIcon)
+        return LCAppBannerViewController(delegate: delegate, config: config, homePin: homePin)
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
         guard let viewController = uiViewController as? LCAppBannerViewController else {
             return
         }
+        viewController.homePin = homePin
         viewController.update(
             model: model,
             dynamicColors: dynamicColors,
@@ -51,6 +56,6 @@ struct LCAppBanner: UIViewControllerRepresentable {
         guard let width = proposal.width else {
             return nil
         }
-        return CGSize(width: width, height: LCAppBannerRootView.bannerHeight)
+        return CGSize(width: width, height: homePin == nil ? LCAppBannerRootView.bannerHeight : width)
     }
 }

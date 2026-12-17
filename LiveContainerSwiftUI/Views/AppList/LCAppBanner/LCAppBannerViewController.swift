@@ -3,6 +3,7 @@
 //  LiveContainerSwiftUI
 //
 
+// Modified for LiveContainer Home on 2026-12-17.
 import Foundation
 import SwiftUI
 import UIKit
@@ -17,11 +18,15 @@ struct LCAppBannerConfiguration {
 final class LCAppBannerViewController: UIViewController, UIContextMenuInteractionDelegate, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
         
     private let delegate: LCAppBannerDelegate
-    private let bannerView = LCAppBannerRootView()
+    private lazy var bannerView = LCAppBannerRootView()
+    private let homeIcon: LCHomeIcon?
+    var homePin: LCHomePin?
     private var configuration: LCAppBannerConfiguration
     private var exportTemporaryDirectory: URL?
     
-    init(delegate: LCAppBannerDelegate, config: LCAppBannerConfiguration) {
+    init(delegate: LCAppBannerDelegate, config: LCAppBannerConfiguration, homePin: LCHomePin? = nil) {
+        self.homePin = homePin
+        self.homeIcon = homePin == nil ? nil : LCHomeIcon(frame: .zero)
         self.delegate = delegate
         self.configuration = config
         super.init(nibName: nil, bundle: nil)
@@ -32,11 +37,22 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
     }
 
     override func loadView() {
-        view = bannerView
+        if let homeIcon {
+            view = homeIcon
+        } else {
+            view = bannerView
+        }
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
+
+        if let homeIcon {
+            homeIcon.addTarget(self, action: #selector(runButtonTapped), for: .touchUpInside)
+            homeIcon.addInteraction(UIContextMenuInteraction(delegate: self))
+            refreshView()
+            return
+        }
 
         preferredContentSize = CGSize(width: 0, height: LCAppBannerRootView.bannerHeight)
         bannerView.runControl.addTarget(self, action: #selector(runButtonTapped), for: .touchUpInside)
@@ -74,6 +90,10 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
     }
 
     private func refreshView() {
+        if let homeIcon {
+            homeIcon.update(model: configuration.model, dark: configuration.darkModeIcon)
+            return
+        }
         bannerView.update(
             model: configuration.model,
             appInfo: configuration.model.appInfo,
@@ -147,7 +167,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
                     self?.refreshView()
                 }
             }
-            menuChildren.append(UIMenu(title: "Containers", options: .displayInline, children: containerActions))
+            menuChildren.append(UIMenu(title: "lc.common.container".loc, options: homeIcon == nil ? .displayInline : [], children: containerActions))
         }
 
         // 2. Main Section
@@ -172,6 +192,15 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
                     await self?.runApp(multitask: !shouldLaunchInMultitaskMode)
                 }
             })
+        }
+
+        if let homePin {
+            let title = homePin.pinned ? "lc.home.unpin".loc : (homePin.enabled ? "lc.home.pin".loc : "lc.home.full".loc)
+            sectionChildren.append(UIAction(
+                title: title,
+                image: UIImage(systemName: homePin.pinned ? "pin.slash" : "pin"),
+                attributes: homePin.enabled ? [] : .disabled
+            ) { _ in homePin.toggle() })
         }
 
         let addToHomeScreenMenu = UIMenu(
@@ -215,7 +244,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         }
 
         menuChildren.append(UIMenu(
-            title: appInfo.relativeBundlePath ?? "",
+            title: homeIcon == nil ? (appInfo.relativeBundlePath ?? "") : model.displayName,
             options: .displayInline,
             children: sectionChildren
         ))
