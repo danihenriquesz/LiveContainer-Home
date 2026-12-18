@@ -119,8 +119,35 @@ class LCAppModel: ObservableObject, Hashable {
         }
     }
     
-    @Published var uiDeviceModel: LCDeviceProfile {
-        didSet { appInfo.deviceModelIdentifier = uiDeviceModel.rawValue }
+    @Published private(set) var uiDeviceModel: LCDeviceProfile
+
+    // Resolve the current path on every operation, including after a move to shared storage.
+    func checkDeviceProfile(saving choice: LCDeviceProfile? = nil) throws {
+        guard !uiIs32bit, !appInfo.autoSaveDisabled, !isSigningInProgress,
+              let path = appInfo.bundlePath(), !path.isEmpty else {
+            throw LCDeviceProfileStore.Issue.unreadable
+        }
+        let file = URL(fileURLWithPath: path, isDirectory: true).appendingPathComponent("LCAppInfo.plist")
+        let store = LCDeviceProfileStore(file: file)
+        if let choice {
+            guard choice == .real || appInfo.checkLocalProfile(choice.rawValue) else {
+                throw LCDeviceProfileStore.Issue.invalidProfile
+            }
+            try store.save(choice, replacing: uiDeviceModel)
+        }
+        let persisted = try store.read()
+        guard persisted == .real || appInfo.checkLocalProfile(persisted.rawValue) else {
+            throw LCDeviceProfileStore.Issue.invalidProfile
+        }
+        // Keep the normal app-info cache in sync without writing the entire cached
+        // dictionary over a more recent on-disk copy.
+        if persisted == .real {
+            appInfo.info().removeObject(forKey: LCDeviceProfileStore.key)
+        } else {
+            appInfo.info()[LCDeviceProfileStore.key] = persisted.rawValue
+        }
+        if uiDeviceModel != persisted { uiDeviceModel = persisted }
+        if let choice, choice != persisted { throw LCDeviceProfileStore.Issue.conflict }
     }
 
     @Published var uiSpoofSDKVersion : Bool {

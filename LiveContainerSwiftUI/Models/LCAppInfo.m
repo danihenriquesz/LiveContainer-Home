@@ -4,6 +4,9 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import "LCAppInfo.h"
+#define LC_MODEL_PREVIEW_ONLY
+#include "../../LiveContainer/LCDeviceModel.h"
+#undef LC_MODEL_PREVIEW_ONLY
 #import "LCUtils.h"
 #import "../../LiveContainer/LCSharedUtils.h"
 
@@ -798,6 +801,18 @@
 }
 
 // LiveContainer Home • 2026-12-18
+// Exercise the exact catalogue and byte conversion used for a local model
+// without touching the actual device or launching the guest.
+- (BOOL)checkLocalProfile:(NSString *)identifier {
+    const char *machine = LCSelectedMachine(identifier.UTF8String);
+    if (!machine || strlen(machine) != identifier.length) return NO;
+    size_t size = 0;
+    char result[64] = {0};
+    if (LCReadMachine(machine, NULL, &size) != 0 || !size || size > sizeof(result)) return NO;
+    return LCReadMachine(machine, result, &size) == 0 &&
+           size == identifier.length + 1 && strcmp(result, identifier.UTF8String) == 0;
+}
+
 - (NSString *)deviceModelIdentifier {
     id value = _info[@"LCDeviceModelIdentifier"];
     return [value isKindOfClass:NSString.class] ? value : nil;
