@@ -27,9 +27,15 @@ profiles = Path("LiveContainerSwiftUI/Models/LCDeviceProfile.swift").read_text()
 runtime = Path("LiveContainer/LCDeviceModel.h").read_text()
 identifiers = re.compile(r'"(iPhone\d+,\d+)"')
 assert set(identifiers.findall(profiles)) == set(identifiers.findall(runtime))
-for key in ("LiveContainer", "LiveProcess"):
-    assert plistlib.loads(Path(key, "Info.plist").read_bytes())["CADisableMinimumFrameDurationOnPhone"] is True
-print("OK: profile identifiers match and ProMotion is enabled for both targets")
+print("OK: device profile identifiers match")
+
+views = Path("LiveContainerSwiftUI/Views")
+tabs = (views / "LCTabView.swift").read_text()
+home_view = (views / "AppList/LCHomeView.swift").read_text()
+assert "TabView(selection: $page)" in home_view and ".tabViewStyle(.page(" in home_view
+for removed in ("LCHomePager", "LCNavigationRefresh", "UIUpdateLink", "CADisplayLink", "preferredFrameRateRange"):
+    assert removed not in tabs + home_view, removed
+print("OK: Home 1.0.0 paging and system-managed refresh")
 
 
 def fixture(store, missing=None, home=True):
