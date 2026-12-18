@@ -13,6 +13,8 @@
 #include <execinfo.h>
 #include <signal.h>
 #include <sys/mman.h>
+#include <limits.h>
+#include "LCDeviceModel.h"
 #include <stdlib.h>
 #include "../litehook/src/litehook.h"
 #import "Tweaks/Tweaks.h"
@@ -327,6 +329,32 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     appMain(argc, argv, envp);
     
     return nil;
+}
+
+// LiveContainer Home • 2026-12-18
+// Each guest runs in a separate process, including a multitasking window.
+// Register only for guest images so system frameworks and the host keep
+// their own model. Other sysctl requests always go to the original API.
+static char lcModelBundle[PATH_MAX];
+
+static void LCApplyGuestModel(const struct mach_header *header, intptr_t slide) {
+    Dl_info image = {0};
+    if (!dladdr(header, &image) || !LCImageInGuest(lcModelBundle, image.dli_fname)) return;
+    const mach_header_u *guest = (const mach_header_u *)header;
+    litehook_rebind_symbol(guest, uname, LCGuestUname, NULL);
+    litehook_rebind_symbol(guest, sysctlbyname, LCGuestSysctlByName, NULL);
+    litehook_rebind_symbol(guest, sysctl, LCGuestSysctl, NULL);
+}
+
+static void LCConfigureGuestModel(NSString *bundle, id profile) {
+    if (![profile isKindOfClass:NSString.class]) return;
+    const char *machine = LCSelectedMachine([profile UTF8String]);
+    if (!machine || strlen(machine) != [profile length]) return;
+    NSString *resolved = bundle.stringByResolvingSymlinksInPath;
+    const char *path = resolved.fileSystemRepresentation;
+    if (!path || strlcpy(lcModelBundle, path, sizeof(lcModelBundle)) >= sizeof(lcModelBundle)) return;
+    lcGuestMachine = machine;
+    _dyld_register_func_for_add_image(LCApplyGuestModel);
 }
 
 static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContainer, int argc, char *argv[]) {
@@ -651,6 +679,10 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         tweakLoaderLoaded = true;
     }
     
+    if (!isSideStore && !is32bit) {
+        LCConfigureGuestModel(bundlePath, guestAppInfo[@"LCDeviceModelIdentifier"]);
+    }
+
     // Preload executable to bypass RT_NOLOAD
     appMainImageIndex = _dyld_image_count();
     __block void *appHandle = 0;
