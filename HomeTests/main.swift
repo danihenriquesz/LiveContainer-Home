@@ -49,8 +49,8 @@ let catalog = [
 let a = catalog[0].path, b = catalog[1].path, c = catalog[2].path, secret = catalog[3].path
 let music = catalog[4].path
 let saved = LCHomeDock.encode([b, secret, a, "uninstalled"])
-func content(_ query: String? = nil, saved: String = saved) -> LCHomeContent<Sample> {
-    LCHomeContent(catalog, saved: saved, query: query ?? "", searching: query != nil,
+func content(_ query: String? = nil, saved: String = saved, showDock: Bool = true) -> LCHomeContent<Sample> {
+    LCHomeContent(catalog, saved: saved, query: query ?? "", searching: query != nil, showDock: showDock,
                   visibleID: { $0.hidden ? nil : $0.path }, matches: { app, term in
         precondition(!app.hidden)
         return app.name.localizedStandardContains(term) || app.path.localizedStandardContains(term)
@@ -72,3 +72,33 @@ precondition(LCHomeDock.toggling("extra", in: full) == full)
 precondition(LCHomeDock.toggling(music, in: full) == [a, b, c])
 precondition(LCHomeDock.toggling(music, in: [a, b, c]) == full)
 print("OK: \(combinations) page layouts, search, hidden apps, duplicate installs, Dock persistence and capacity")
+
+let disabled = content(showDock: false)
+precondition(disabled.dock.isEmpty && disabled.grid.map(\.id) == full)
+precondition(disabled.pins == [b, a])
+precondition(content(saved: LCHomeDock.encode(disabled.pins)).dock.map(\.id) == [b, a])
+precondition(content("private", showDock: false).grid.isEmpty)
+precondition(content("Foto", showDock: false).grid.map(\.id) == [a, b, c])
+for pins in [[], [music], [b, a], full, full.reversed().map { $0 }] {
+    let encoded = LCHomeDock.encode(pins)
+    let hidden = content(saved: encoded, showDock: false)
+    let restored = content(saved: LCHomeDock.encode(hidden.pins))
+    precondition(hidden.grid.map(\.id) == full && restored.dock.map(\.id) == pins)
+    precondition(Set(restored.grid.map(\.id) + restored.dock.map(\.id)) == Set(full))
+}
+for setting in [false, true] {
+    precondition(LCLaunchPolicy.multitask(preference: nil, global: setting, classicMode: 0) == setting)
+    for preference in [false, true] {
+        precondition(LCLaunchPolicy.multitask(preference: preference, global: setting, classicMode: 0) == preference)
+        precondition(!LCLaunchPolicy.multitask(preference: preference, global: setting, classicMode: 1))
+    }
+    precondition(!LCLaunchPolicy.multitask(preference: nil, global: setting, classicMode: 2))
+}
+precondition(LCDeviceProfile(saved: nil) == .real)
+precondition(LCDeviceProfile(saved: "invalid") == .real)
+precondition(LCDeviceProfile(saved: "iPhone19,7").name == "iPhone 18 Pro Max")
+for device in LCDeviceProfile.allCases {
+    precondition(LCDeviceProfile(saved: device.rawValue) == device)
+    precondition((device.name == nil) == (device == .real))
+}
+print("OK: Dock off and restored, multitasking overrides, classic mode and device profiles")

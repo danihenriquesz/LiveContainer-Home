@@ -23,6 +23,15 @@ for key in home:
 print(f"OK: {len(home)} launcher strings in three languages")
 
 
+profiles = Path("LiveContainerSwiftUI/Models/LCDeviceProfile.swift").read_text()
+runtime = Path("LiveContainer/LCDeviceModel.h").read_text()
+identifiers = re.compile(r'"(iPhone\d+,\d+)"')
+assert set(identifiers.findall(profiles)) == set(identifiers.findall(runtime))
+for key in ("LiveContainer", "LiveProcess"):
+    assert plistlib.loads(Path(key, "Info.plist").read_bytes())["CADisableMinimumFrameDurationOnPhone"] is True
+print("OK: profile identifiers match and ProMotion is enabled for both targets")
+
+
 def fixture(store, missing=None, home=True):
     data = BytesIO()
     info = {"CFBundleExecutable": "LiveContainer", "CFBundleVersion": "test"}

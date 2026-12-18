@@ -4,7 +4,9 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 swiftc -swift-version 5 -O -warnings-as-errors LiveContainerSwiftUI/Views/AppList/LCHomeLayout.swift \
-    HomeTests/main.swift -o "$work/home-tests"
+    LiveContainerSwiftUI/Models/LCDeviceProfile.swift HomeTests/main.swift -o "$work/home-tests"
 "$work/home-tests"
+cc -std=gnu11 -Wall -Wextra -Werror HomeTests/model.c -o "$work/model-tests"
+"$work/model-tests"
 find LiveContainerSwiftUI -type f -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse -target arm64-apple-ios15.0
 python3 HomeTests/check.py
