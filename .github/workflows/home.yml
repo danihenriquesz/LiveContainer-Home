@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish Home 1.1.0 on this fork after both packages pass validation
+        description: Publish Home 1.1.1 as a pre-release on this fork after both packages pass validation
         required: true
         default: false
         type: boolean
@@ -39,7 +39,7 @@ jobs:
           compression-level: 0
 
   release:
-    name: Publish Home 1.1.0
+    name: Publish Home 1.1.1 as a pre-release
     needs: archive
     if: inputs.publish && github.ref == 'refs/heads/main' && github.repository != 'LiveContainer/LiveContainer'
     runs-on: ubuntu-latest
@@ -65,9 +65,9 @@ jobs:
         run: |
           set -euo pipefail
           cat > notes.md <<'END'
-          **LiveContainer Home 1.1.0** is an independent AGPL-3.0 fork of [LiveContainer](https://github.com/LiveContainer/LiveContainer).
+          **LiveContainer Home 1.1.1** is an independent AGPL-3.0 fork of [LiveContainer](https://github.com/LiveContainer/LiveContainer).
 
-          Home now requests adaptive refresh on ProMotion screens. Hide the Dock in **… → Customize**. A two-window icon indicates apps set to launch in multitasking mode. Choose a simulated hardware model in the settings of each 64-bit guest, then close and reopen the app. Results depend on how the app queries its model.
+          This test build restores the 1.0.0 pager and removes the refresh rate requests introduced in 1.1.0 to investigate a crash shortly after startup. Hide the Dock in **… → Customize**. A two-window icon indicates apps set to launch in multitasking mode. Choose a simulated hardware model in the settings of each 64-bit guest, then close and reopen the app. Results depend on how the app queries its model.
 
           - **LiveContainer-Home.ipa** is the standalone package.
           - **LiveContainer-Home+SideStore.ipa** includes SideStore.
@@ -75,7 +75,7 @@ jobs:
 
           Install one variant using a compatible signing method. Keep the extensions when installing for multitasking on iOS/iPadOS 16 or later. These packages use the upstream bundle identifier. Back up your data before replacing an existing installation. CI checks the launcher logic and package contents. Device testing is pending.
           END
-          gh release create home-v1.1.0 --repo "$GH_REPO" --target "$GITHUB_SHA" \
-            --title "LiveContainer Home 1.1.0" --notes-file notes.md \
+          gh release create home-v1.1.1 --prerelease --repo "$GH_REPO" --target "$GITHUB_SHA" \
+            --title "LiveContainer Home 1.1.1" --notes-file notes.md \
             dist/LiveContainer-Home.ipa dist/LiveContainer-Home+SideStore.ipa \
             dist/LiveContainer-Home-Source.zip dist/SHA256SUMS
