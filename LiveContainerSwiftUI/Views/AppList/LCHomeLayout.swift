@@ -68,7 +68,7 @@ struct LCHomeContent<Model> {
     let dock: [Item]
     let grid: [Item]
 
-    init(_ models: [Model], saved: String, query: String, searching: Bool,
+    init(_ models: [Model], saved: String, query: String, searching: Bool, showDock: Bool = true,
          visibleID: (Model) -> String?, matches: (Model, String) -> Bool) {
         let apps: [Item] = models.compactMap { app in
             guard let id = visibleID(app) else { return nil }
@@ -77,10 +77,12 @@ struct LCHomeContent<Model> {
         let pinned = LCHomeDock.decode(saved, visible: Set(apps.map(\.id)))
         visible = apps
         pins = pinned
-        dock = pinned.compactMap { id in apps.first { $0.id == id } }
+        dock = showDock ? pinned.compactMap { id in apps.first { $0.id == id } } : []
         if searching {
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
             grid = apps.filter { term.isEmpty || matches($0.model, term) }
+        } else if !showDock {
+            grid = apps
         } else {
             grid = apps.filter { !pinned.contains($0.id) }
         }

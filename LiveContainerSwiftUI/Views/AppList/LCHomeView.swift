@@ -54,7 +54,7 @@ struct LCHomeView: View {
     @AppStorage("LCHomeLarge") private var large = false
     @AppStorage("LCHomePins") private var pins = "[]"
     @State private var styleOpen = false
-    @State private var page = 0
+    @AppStorage("LCHomeShowDock") private var showDock = true
     @State private var searching = false
     @State private var query = ""
     @FocusState private var focus: Bool
@@ -63,7 +63,7 @@ struct LCHomeView: View {
 
     var body: some View {
         // Only the classic list handles hidden apps and its existing unlock flow.
-        let apps = LCHomeContent(sorter.sortedApps, saved: pins, query: query, searching: searching,
+        let apps = LCHomeContent(sorter.sortedApps, saved: pins, query: query, searching: searching, showDock: showDock,
             visibleID: { app in
                 guard !app.uiIsHidden, !app.appInfo.isHidden else { return nil }
                 let key = sorter.getUniqueIdentifier(for: app) ?? String(describing: ObjectIdentifier(app))
@@ -96,7 +96,7 @@ struct LCHomeView: View {
                     searchField
                 } else {
                     controls
-                    dock(apps, width: proxy.size.width, compact: compact)
+                    if showDock { dock(apps, width: proxy.size.width, compact: compact) }
                 }
             }
             .padding(.top, compact ? 4 : 16)
@@ -105,10 +105,9 @@ struct LCHomeView: View {
         }
         .background(LCHomeWallpaper(theme: theme, image: photo.image, dim: dim).ignoresSafeArea())
         .sheet(isPresented: $styleOpen) {
-            LCHomeStyleSheet(photo: photo, theme: $theme, dim: $dim, names: $names, large: $large)
+            LCHomeStyleSheet(photo: photo, theme: $theme, dim: $dim, names: $names, large: $large, showDock: $showDock)
         }
         .task { await photo.loadIfNeeded() }
-        .onChange(of: query) { _ in page = 0 }
         .onChange(of: apps.visible.map(\.id)) { _ in
             let normalized = LCHomeDock.encode(apps.pins)
             if normalized != pins { pins = normalized }
@@ -121,57 +120,26 @@ struct LCHomeView: View {
     private func pages(_ apps: LCHomeContent<LCAppModel>, layout: LCHomeLayout, margin: CGFloat, height: CGFloat) -> some View {
         let count = layout.pages(for: apps.grid.count)
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0), count: layout.columns)
-        return TabView(selection: $page) {
-            ForEach(0..<count, id: \.self) { i in
-                let tiles = LazyVGrid(columns: columns, alignment: .center, spacing: 0) {
-                    ForEach(layout.slice(apps.grid, page: i)) { app in
-                        tile(app, pins: apps.pins, size: layout.icon, showName: names || searching)
-                            .frame(height: layout.rowHeight, alignment: .top)
-                    }
-                }
-                .padding(.horizontal, margin)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                Group {
-                    if height < layout.rowHeight {
-                        ScrollView { tiles }
-                    } else {
-                        tiles
-                    }
-                }
-                .tag(i)
-            }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .overlay(alignment: .bottom) {
-            if count > 1 {
-                pageMarker(page: min(page, count - 1), count: count)
-                    .offset(y: 8)
-                    .allowsHitTesting(false)
-            }
-        }
-        .onChange(of: count) { newCount in page = min(page, newCount - 1) }
-        .onChange(of: layout.capacity) { _ in page = 0 }
-    }
-
-    @ViewBuilder private func pageMarker(page: Int, count: Int) -> some View {
-        if count <= 9 {
-            HStack(spacing: 6) {
-                ForEach(0..<count, id: \.self) { index in
-                    Circle().fill(Color.white.opacity(page == index ? 1 : 0.42)).frame(width: 6, height: 6)
+        return LCHomePager(count: count, capacity: layout.capacity, search: searching ? query : nil, showDock: showDock) { index in
+            let tiles = LazyVGrid(columns: columns, alignment: .center, spacing: 0) {
+                ForEach(layout.slice(apps.grid, page: index)) { app in
+                    tile(app, pins: apps.pins, size: layout.icon, showName: names || searching)
+                        .frame(height: layout.rowHeight, alignment: .top)
                 }
             }
-            .shadow(radius: 2)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(page + 1) / \(count)")
-        } else {
-            Text("\(page + 1) / \(count)").font(.caption2.weight(.semibold))
-                .foregroundColor(.white).shadow(radius: 2)
+            .padding(.horizontal, margin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            if height < layout.rowHeight {
+                ScrollView { tiles }
+            } else {
+                tiles
+            }
         }
     }
 
     private func tile(_ app: LCHomeItem<LCAppModel>, pins current: [String], size: CGFloat, showName: Bool) -> some View {
         let pinned = current.contains(app.id)
-        let pin = LCHomePin(pinned: pinned, enabled: pinned || current.count < LCHomeDock.limit) {
+        let pin = LCHomePin(showDock: showDock, pinned: pinned, enabled: pinned || current.count < LCHomeDock.limit) {
             pins = LCHomeDock.encode(LCHomeDock.toggling(app.id, in: current))
         }
         return VStack(spacing: 5) {
@@ -298,7 +266,6 @@ struct LCHomeView: View {
                 .accessibilityIdentifier("home.add")
             }
             Button {
-                page = 0
                 searching = true
             } label: {
                 Label("lc.home.search".loc, systemImage: "magnifyingglass")
@@ -415,6 +382,72 @@ struct LCHomeView: View {
         focus = false
         searching = false
         query = ""
-        page = 0
+    }
+}
+
+
+// Keep selection local so page changes don't rescan apps, decode pins or rebuild the wallpaper.
+private struct LCHomePager<Content: View>: View {
+    let count: Int
+    let capacity: Int
+    let search: String?
+    let showDock: Bool
+    @ViewBuilder let content: (Int) -> Content
+    @State private var page = 0
+
+    var body: some View {
+        pages
+            .overlay(alignment: .bottom) {
+                if count > 1 {
+                    pageMarker(page: min(page, count - 1), count: count)
+                        .offset(y: 8)
+                        .allowsHitTesting(false)
+                }
+            }
+            .onChange(of: count) { page = min(page, $0 - 1) }
+            .onChange(of: capacity) { _ in page = 0 }
+            .onChange(of: search) { _ in page = 0 }
+            .onChange(of: showDock) { _ in page = 0 }
+    }
+
+    @ViewBuilder private var pages: some View {
+        if #available(iOS 17.0, *) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(0..<count, id: \.self) { index in
+                        content(index)
+                            .containerRelativeFrame(.horizontal)
+                            .id(index)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: Binding<Int?>(
+                get: { min(page, count - 1) },
+                set: { if let id = $0, (0..<count).contains(id), page != id { page = id } }
+            ), anchor: .center)
+        } else {
+            TabView(selection: $page) {
+                ForEach(0..<count, id: \.self) { index in content(index).tag(index) }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+        }
+    }
+
+    @ViewBuilder private func pageMarker(page: Int, count: Int) -> some View {
+        if count <= 9 {
+            HStack(spacing: 6) {
+                ForEach(0..<count, id: \.self) { index in
+                    Circle().fill(Color.white.opacity(page == index ? 1 : 0.42)).frame(width: 6, height: 6)
+                }
+            }
+            .shadow(radius: 2)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(page + 1) / \(count)")
+        } else {
+            Text("\(page + 1) / \(count)").font(.caption2.weight(.semibold))
+                .foregroundColor(.white).shadow(radius: 2)
+        }
     }
 }

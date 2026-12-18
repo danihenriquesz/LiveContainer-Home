@@ -182,6 +182,7 @@ struct LCHomeStyleSheet: View {
     @Binding var dim: Double
     @Binding var names: Bool
     @Binding var large: Bool
+    @Binding var showDock: Bool
     @State private var choosing = false
 
     var body: some View {
@@ -237,8 +238,10 @@ struct LCHomeStyleSheet: View {
                 Section {
                     Toggle("lc.home.large".loc, isOn: $large)
                     Toggle("lc.home.names".loc, isOn: $names)
+                    Toggle("lc.home.showDock".loc, isOn: $showDock)
+                        .accessibilityIdentifier("home.showDock")
                 } footer: {
-                    Text("lc.home.hint".loc)
+                    Text(showDock ? "lc.home.hint".loc : "lc.home.hiddenDockHint".loc)
                 }
             }
             .navigationTitle("lc.home.style".loc)
