@@ -254,6 +254,21 @@ struct LCAppSettingsView: View {
                 }
             }
             
+            // LiveContainer Home • 2026-12-18
+            if !model.uiIs32bit {
+                Section {
+                    Picker("lc.home.deviceModel".loc, selection: $model.uiDeviceModel) {
+                        ForEach(LCDeviceProfile.allCases, id: \.self) { profile in
+                            Text(verbatim: profile.name ?? "lc.home.realDevice".loc).tag(profile)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("app.deviceModel")
+                } footer: {
+                    Text("lc.home.deviceHint".loc)
+                }
+            }
+
             Section {
                 NavigationLink {
                     if let supportedLanguage = model.supportedLanguages {
