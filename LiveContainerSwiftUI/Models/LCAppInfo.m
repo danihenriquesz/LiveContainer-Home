@@ -797,6 +797,21 @@
     if (!_autoSaveDisabled) [self save];
 }
 
+// LiveContainer Home • 2026-12-18
+- (NSString *)deviceModelIdentifier {
+    id value = _info[@"LCDeviceModelIdentifier"];
+    return [value isKindOfClass:NSString.class] ? value : nil;
+}
+
+- (void)setDeviceModelIdentifier:(NSString *)identifier {
+    if (identifier.length) {
+        _info[@"LCDeviceModelIdentifier"] = [identifier copy];
+    } else {
+        [_info removeObjectForKey:@"LCDeviceModelIdentifier"];
+    }
+    [self save];
+}
+
 - (bool)spoofSDKVersion {
     if(!_info[@"spoofSDKVersion"]) {
         return false;

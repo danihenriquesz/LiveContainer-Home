@@ -45,6 +45,8 @@ typedef NS_ENUM(NSInteger, MultitaskSpecified){
 @property bool autoSaveDisabled;
 @property bool dontSign;
 @property bool spoofSDKVersion;
+// LiveContainer Home • 2026-12-18
+@property (nonatomic, copy, nullable) NSString *deviceModelIdentifier;
 @property (nonatomic, strong) NSString* jitLaunchScriptJs;
 @property (nonatomic, strong) NSString* selected32BitEmulator;
 @property NSDate* lastLaunched;

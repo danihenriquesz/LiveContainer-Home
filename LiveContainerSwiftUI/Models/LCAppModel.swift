@@ -1,3 +1,4 @@
+// LiveContainer Home • 2026-12-18
 import Foundation
 
 protocol LCAppModelDelegate {
@@ -118,6 +119,10 @@ class LCAppModel: ObservableObject, Hashable {
         }
     }
     
+    @Published var uiDeviceModel: LCDeviceProfile {
+        didSet { appInfo.deviceModelIdentifier = uiDeviceModel.rawValue }
+    }
+
     @Published var uiSpoofSDKVersion : Bool {
         didSet {
             appInfo.spoofSDKVersion = uiSpoofSDKVersion
@@ -154,15 +159,14 @@ class LCAppModel: ObservableObject, Hashable {
         }
     }
     
-    public var shouldLaunchInMultitaskMode : Bool {
-        get {
-            if #available(iOS 16.0, *) {
-                return uiIsMultitaskModeSpecificed == .yes ||
-                (uiIsMultitaskModeSpecificed == .default && UserDefaults.standard.bool(forKey: "LCLaunchInMultitaskMode"))
-            } else {
-                return false
-            }
-        }
+    public var shouldLaunchInMultitaskMode: Bool {
+        launchesInMultitask(global: UserDefaults.standard.bool(forKey: "LCLaunchInMultitaskMode"))
+    }
+
+    func launchesInMultitask(global: Bool) -> Bool {
+        guard #available(iOS 16.0, *) else { return false }
+        let preference: Bool? = uiIsMultitaskModeSpecificed == .default ? nil : uiIsMultitaskModeSpecificed == .yes
+        return LCLaunchPolicy.multitask(preference: preference, global: global, classicMode: appInfo.defaultClassicMode)
     }
     
     @Published var supportedLanguages : [String]?
@@ -201,6 +205,7 @@ class LCAppModel: ObservableObject, Hashable {
         self.uiDontSign = appInfo.dontSign
         self.jitLaunchScriptJs = appInfo.jitLaunchScriptJs
         self.uiSelected32BitEmulator = appInfo.selected32BitEmulator ?? ""
+        self.uiDeviceModel = LCDeviceProfile(saved: appInfo.deviceModelIdentifier)
         self.uiSpoofSDKVersion = appInfo.spoofSDKVersion
         self.uiRemark = appInfo.remark ?? ""
         self.uiIs32bit = appInfo.is32bit
@@ -560,6 +565,7 @@ class LCAppModel: ObservableObject, Hashable {
         toAppInfo.tweakFolder = fromApp.appInfo.tweakFolder
         toAppInfo.dataUUID = fromApp.appInfo.dataUUID
         
+        toAppInfo.deviceModelIdentifier = fromApp.uiDeviceModel.rawValue
         toAppInfo.spoofSDKVersion = fromApp.appInfo.spoofSDKVersion
         toAppInfo.doSymlinkInbox = fromApp.appInfo.doSymlinkInbox
 
