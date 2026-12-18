@@ -16686,25 +16686,209 @@
         }
       }
     },
+    "lc.home.changedProfile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The saved model changed elsewhere. The latest choice is shown. Select again if needed."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O modelo mudou em outra instância. A opção mais recente está visível. Se necessário, escolha de novo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O modelo mudou noutra instância. A escolha mais recente está visível. Se necessário, seleciona de novo."
+          }
+        }
+      }
+    },
+    "lc.home.checkProfile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check local profile"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificar perfil local"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificar perfil local"
+          }
+        }
+      }
+    },
+    "lc.home.invalidProfile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unrecognized saved model. Reset the profile to choose another."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo salvo desconhecido. Restaure o dispositivo real para escolher outro."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O modelo guardado é desconhecido. Repõe o dispositivo real para escolher outro."
+          }
+        }
+      }
+    },
+    "lc.home.openWindows" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This app has open windows. Close them all and reopen the app to apply any changes."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Há janelas abertas deste app. Feche todas e abra o app de novo para aplicar as alterações."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Há janelas desta app abertas. Fecha todas e volta a abrir a app para aplicar as alterações."
+          }
+        }
+      }
+    },
+    "lc.home.profileChecked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved model and local test match."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O teste local confirmou o modelo salvo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O teste local confirmou o modelo guardado."
+          }
+        }
+      }
+    },
+    "lc.home.profileError" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not confirm the saved profile. Check the app’s storage and try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível confirmar o perfil salvo. Verifique o armazenamento do app e tente de novo."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível confirmar o perfil guardado. Verifica o armazenamento da app e tenta de novo."
+          }
+        }
+      }
+    },
+    "lc.home.realChecked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verified. No model is simulated."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificado. A simulação está desativada."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificado. A simulação está desativada."
+          }
+        }
+      }
+    },
+    "lc.home.resetProfile" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reset to actual device"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restaurar dispositivo real"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repor dispositivo real"
+          }
+        }
+      }
+    },
     "lc.home.deviceHint" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quit and reopen this app to apply the model to all its containers. Only the reported model changes. Some apps may still detect the actual device."
+            "value" : "Applies to all containers on the next full launch. This test checks the local profile only. Apps may still identify the actual device."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Feche e abra este app de novo para aplicar o modelo a todos os seus contêineres. Só muda o modelo informado. Alguns apps ainda podem reconhecer o dispositivo real."
+            "value" : "Vale para todos os contêineres quando o app for fechado e aberto de novo. O teste verifica apenas o perfil local. Alguns apps podem reconhecer o dispositivo real."
           }
         },
         "pt-PT" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fecha e volta a abrir esta app para aplicar o modelo a todos os seus contentores. Só muda o modelo comunicado. Algumas apps podem continuar a reconhecer o dispositivo real."
+            "value" : "Aplica-se a todos os contentores no próximo arranque completo da app. O teste verifica apenas o perfil local. Algumas apps podem reconhecer o dispositivo real."
           }
         }
       }
