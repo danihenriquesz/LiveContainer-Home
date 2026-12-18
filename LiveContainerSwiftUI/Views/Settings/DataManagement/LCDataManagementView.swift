@@ -234,8 +234,9 @@ struct LCDataManagementView : View {
         do {
             let fm = FileManager()
             for folder in foldersToDelete {
-                try fm.removeItem(at: LCPath.dataPath.appendingPathComponent(folder))
-                LCUtils.removeAppKeychain(dataUUID: folder)
+                let url = LCPath.dataPath.appendingPathComponent(folder)
+                try await LCUtils.removeAppKeychain(at: url, retire: true)
+                try fm.removeItem(at: url)
                 sharedModel.appDataFolderNames.removeAll(where: { s in
                     return s == folder
                 })
@@ -252,16 +253,15 @@ struct LCDataManagementView : View {
             return
         }
         
-        [kSecClassGenericPassword, kSecClassInternetPassword, kSecClassCertificate, kSecClassKey, kSecClassIdentity].forEach {
-          let status = SecItemDelete([
-            kSecClass: $0,
-            kSecAttrSynchronizable: kSecAttrSynchronizableAny
-          ] as CFDictionary)
-          if status != errSecSuccess && status != errSecItemNotFound {
-              //Error while removing class $0
-              errorInfo = status.description
-              errorShow = true
-          }
+        do {
+            // The old class-wide delete also removed signing items, unrelated
+            // app credentials and the reservation records themselves.
+            guard await Task.detached(priority: .userInitiated, operation: {
+                LCPrivacyClearManagedGroups()
+            }).value else { throw CocoaError(.fileWriteUnknown) }
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
         }
     }
 

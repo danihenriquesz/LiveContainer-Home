@@ -39,7 +39,7 @@ class LCContainer : ObservableObject, Hashable {
             return LCPath.dataPath.appendingPathComponent("\(folderName)")
         }
     }
-    private var infoDictUrl : URL {
+    fileprivate var infoDictUrl : URL {
         return containerURL.appendingPathComponent("LCContainerInfo.plist")
     }
     public var keychainGroupId : Int {
@@ -66,7 +66,7 @@ class LCContainer : ObservableObject, Hashable {
         }
     }
     
-    init(folderName: String, name: String, isShared : Bool, isolateAppGroup: Bool = false, spoofIdentifierForVendor: Bool = false, bookmarkData: Data? = nil, resolvedContainerURL: URL? = nil) {
+    init(folderName: String, name: String, isShared : Bool, isolateAppGroup: Bool = true, spoofIdentifierForVendor: Bool = false, bookmarkData: Data? = nil, resolvedContainerURL: URL? = nil) {
         self.folderName = folderName
         self.name = name
         self.isShared = isShared
@@ -131,31 +131,25 @@ class LCContainer : ObservableObject, Hashable {
         return ans
     }
     
-    func makeLCContainerInfoPlist(appIdentifier : String, keychainGroupId : Int) {
-        infoDict = [
-            "appIdentifier" : appIdentifier,
-            "name" : name,
-            "keychainGroupId" : keychainGroupId,
-            "isolateAppGroup" : isolateAppGroup,
+    // Group ownership is reserved at launch in the shared manager.
+    // The guest plist is a reference and never the authority for a group.
+    func saveMetadata(appIdentifier: String) throws {
+        var settings: [String: Any] = [
+            "appIdentifier": appIdentifier,
+            "name": name,
+            "isolateAppGroup": isolateAppGroup,
             "spoofIdentifierForVendor": spoofIdentifierForVendor
         ]
         if let spoofedIdentifier {
-            infoDict!["spoofedIdentifierForVendor"] = spoofedIdentifier
+            settings["spoofedIdentifierForVendor"] = spoofedIdentifier
         }
-        
-        do {
-            let fm = FileManager.default
-            if(!fm.fileExists(atPath: infoDictUrl.deletingLastPathComponent().path)) {
-                try fm.createDirectory(at: infoDictUrl.deletingLastPathComponent(), withIntermediateDirectories: true)
-            }
-            
-            let plistData = try PropertyListSerialization.data(fromPropertyList: infoDict as Any, format: .binary, options: 0)
-            try plistData.write(to: infoDictUrl)
-        } catch {
-            
+        try FileManager.default.createDirectory(at: containerURL, withIntermediateDirectories: true)
+        guard LCPrivacySaveSettings(containerURL, settings) else {
+            throw CocoaError(.fileWriteUnknown)
         }
+        reloadInfoPlist()
     }
-    
+
     func reloadInfoPlist() {
         infoDict = NSDictionary(contentsOf: infoDictUrl) as? [String : Any]
     }
@@ -202,7 +196,10 @@ extension LCAppInfo {
             return dictArr.map{ dict in
                 let ans = LCContainer(infoDict: dict, isShared: isShared)
                 if upgrade {
-                    ans.makeLCContainerInfoPlist(appIdentifier: bundleIdentifier()!, keychainGroupId: 0)
+                    if let identifier = bundleIdentifier(), !FileManager.default.fileExists(atPath: ans.infoDictUrl.path) {
+                        do { try ans.saveMetadata(appIdentifier: identifier) }
+                        catch { NSLog("[LC] Legacy metadata was not saved") }
+                    }
                 }
                 return ans
             }

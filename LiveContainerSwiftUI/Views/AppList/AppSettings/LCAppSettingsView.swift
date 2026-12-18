@@ -510,22 +510,15 @@ struct LCAppSettingsView: View {
             return
         }
         
-        sharedModel.appDataFolderNames.append(newName)
         let newContainer = LCContainer(folderName: newName, name: displayName, isShared: model.uiIsShared)
-        // assign keychain group
-        var keychainGroupSet : Set<Int> = Set(minimumCapacity: 3)
-        for i in 0..<SharedModel.keychainAccessGroupCount {
-            keychainGroupSet.insert(i)
-        }
-        for container in model.uiContainers {
-            keychainGroupSet.remove(container.keychainGroupId)
-        }
-        guard let freeKeyChainGroup = keychainGroupSet.randomElement() else {
-            errorInfo = "lc.container.notEnoughKeychainGroup".loc
+        do {
+            try newContainer.saveMetadata(appIdentifier: appInfo.bundleIdentifier()!)
+        } catch {
+            errorInfo = error.localizedDescription
             errorShow = true
             return
         }
-        
+        sharedModel.appDataFolderNames.append(newName)
         model.uiContainers.append(newContainer)
         if model.uiSelectedContainer == nil {
             model.uiSelectedContainer = newContainer;
@@ -535,7 +528,6 @@ struct LCAppSettingsView: View {
             appInfo.dataUUID = newName
         }
         appInfo.containers = model.uiContainers;
-        newContainer.makeLCContainerInfoPlist(appIdentifier: appInfo.bundleIdentifier()!, keychainGroupId: freeKeyChainGroup)
     }
     
     func importDataStorage(result: Result<URL, any Error>) async {
@@ -566,38 +558,18 @@ struct LCAppSettingsView: View {
                 return
             }
             
-            var container: LCContainer? = nil
+            guard !model.uiContainers.contains(where: { $0.folderName == url.lastPathComponent }) else {
+                throw CocoaError(.fileWriteFileExists)
+            }
+            let container = LCContainer(folderName: url.lastPathComponent, name: url.lastPathComponent,
+                                        isShared: false, bookmarkData: bookmark, resolvedContainerURL: url)
+            container.bookmarkResolved = true
             if fm.fileExists(atPath: url.appendingPathComponent("LCContainerInfo.plist").path) {
-                let plistInfo = try PropertyListSerialization.propertyList(from: Data(contentsOf: url.appendingPathComponent("LCContainerInfo.plist")), format: nil)
-                if let plistInfo = plistInfo as? [String : Any] {
-                    let name = plistInfo["folderName"] as? String ?? url.lastPathComponent
-                    container = LCContainer(infoDict: ["folderName": url.lastPathComponent, "name": name, "bookmarkData":bookmark], isShared: false)
-                }
+                container.loadName()
+            } else {
+                try container.saveMetadata(appIdentifier: appInfo.bundleIdentifier()!)
             }
-            if container == nil {
-                // it's an empty folder, we assign a new keychain group to it.
-                container = LCContainer(infoDict: ["folderName": url.lastPathComponent, "name": url.lastPathComponent, "bookmarkData": bookmark], isShared: false)
-                // assign keychain group
-                var keychainGroupSet : Set<Int> = Set(minimumCapacity: 3)
-                for i in 0..<SharedModel.keychainAccessGroupCount {
-                    keychainGroupSet.insert(i)
-                }
-                for container in model.uiContainers {
-                    keychainGroupSet.remove(container.keychainGroupId)
-                }
-                guard let freeKeyChainGroup = keychainGroupSet.randomElement() else {
-                    errorInfo = "lc.container.notEnoughKeychainGroup".loc
-                    errorShow = true
-                    return
-                }
-                
-//                DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                    if container!.bookmarkResolved {
-                        container!.makeLCContainerInfoPlist(appIdentifier: appInfo.bundleIdentifier()!, keychainGroupId: freeKeyChainGroup)
-                    }
-//                }
-            }
-            model.uiContainers.append(container!)
+            model.uiContainers.append(container)
             appInfo.containers = model.uiContainers;
             if model.uiSelectedContainer == nil {
                 model.uiSelectedContainer = container;
@@ -827,7 +799,14 @@ extension LCAppSettingsView : LCContainerViewDelegate {
     }
     
     func saveContainer(container: LCContainer) {
-        container.makeLCContainerInfoPlist(appIdentifier: appInfo.bundleIdentifier()!, keychainGroupId: container.keychainGroupId)
+        do {
+            try container.saveMetadata(appIdentifier: appInfo.bundleIdentifier()!)
+        } catch {
+            container.loadName()
+            errorInfo = error.localizedDescription
+            errorShow = true
+            return
+        }
         appInfo.containers = model.uiContainers
         model.objectWillChange.send()
     }
@@ -864,25 +843,17 @@ extension LCAppSettingsView : LCSelectContainerViewDelegate {
         
         for folderName in containers {
             let newContainer = LCContainer(folderName: folderName, name: folderName, isShared: false)
-            newContainer.loadName()
-            if newContainer.keychainGroupId == -1 {
-                // assign keychain group for old containers
-                var keychainGroupSet : Set<Int> = Set(minimumCapacity: SharedModel.keychainAccessGroupCount)
-                for i in 0..<SharedModel.keychainAccessGroupCount {
-                    keychainGroupSet.insert(i)
-                }
-                for container in model.uiContainers {
-                    keychainGroupSet.remove(container.keychainGroupId)
-                }
-                guard let freeKeyChainGroup = keychainGroupSet.randomElement() else {
-                    errorInfo = "lc.container.notEnoughKeychainGroup".loc
+            if FileManager.default.fileExists(atPath: newContainer.containerURL.appendingPathComponent("LCContainerInfo.plist").path) {
+                newContainer.loadName()
+            } else {
+                do {
+                    try newContainer.saveMetadata(appIdentifier: appInfo.bundleIdentifier()!)
+                } catch {
+                    errorInfo = error.localizedDescription
                     errorShow = true
                     return
                 }
-                newContainer.makeLCContainerInfoPlist(appIdentifier: appInfo.bundleIdentifier()!, keychainGroupId: freeKeyChainGroup)
             }
-
-            
             model.uiContainers.append(newContainer)
             if model.uiSelectedContainer == nil {
                 model.uiSelectedContainer = newContainer;

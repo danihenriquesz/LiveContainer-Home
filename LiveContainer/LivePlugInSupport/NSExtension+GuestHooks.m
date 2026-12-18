@@ -7,6 +7,7 @@
 #import "../utils.h"
 #import "../LCSharedUtils.h"
 #import "Tweaks.h"
+#import "../Tweaks/Privacy/LCPrivacyRuntime.h"
 
 static NSURL *guestExtensionsAppURL;
 static NSURL *guestExtensionsContainerURL;
@@ -24,21 +25,15 @@ NSDictionary* prepareGuestPlugInConfig(NSBundle* guestBundle, NSError** errorOut
         if (errorOut) *errorOut = LCGuestExtensionError(@"The extension has no bundle identifier");
         return nil;
     }
-    NSURL *containerURL = [[guestExtensionsContainerURL URLByAppendingPathComponent:@"Extensions" isDirectory:YES] URLByAppendingPathComponent:component isDirectory:YES];
-    NSFileManager *fm = NSFileManager.defaultManager;
-    for (NSString *directory in @[@"Documents", @"Library/Caches", @"Library/Preferences", @"tmp"]) {
-        if (![fm createDirectoryAtURL:[containerURL URLByAppendingPathComponent:directory] withIntermediateDirectories:YES attributes:nil error:&error]) break;
+    NSString *home = LCEnsureDirectories(guestExtensionsContainerURL.path, @[@"Extensions", component]);
+    NSString *appGroupPath = LCGuestGroupRoot();
+    NSDictionary *privacy = LCPrivacySnapshot();
+    if (!home || !LCPrepareHome(home, NO) || !appGroupPath || !privacy) {
+        if (errorOut) *errorOut = LCGuestExtensionError(@"Cannot prepare isolated extension storage");
+        return nil;
     }
+    NSURL *containerURL = [NSURL fileURLWithPath:home isDirectory:YES];
     NSMutableArray *bookmarks = [NSMutableArray array];
-    NSString *appGroupPath;
-    if ([NSUserDefaults.guestContainerInfo[@"isolateAppGroup"] boolValue]) {
-        appGroupPath = [guestExtensionsContainerURL.path stringByAppendingPathComponent:@"LCAppGroup"];
-    } else if (NSUserDefaults.lcAppGroupPath.length) {
-        appGroupPath = [NSUserDefaults.lcAppGroupPath stringByAppendingPathComponent:@"LiveContainer/Data/AppGroup"];
-    } else {
-        appGroupPath = [@(getenv("LC_HOME_PATH")) stringByAppendingPathComponent:@"Documents/Data/AppGroup"];
-    }
-    if (!error) [fm createDirectoryAtPath:appGroupPath withIntermediateDirectories:YES attributes:nil error:&error];
     if (!error) {
         for (NSURL *url in @[guestExtensionsAppURL, containerURL, [NSURL fileURLWithPath:appGroupPath isDirectory:YES]]) {
             NSData *bookmark = [url bookmarkDataWithOptions:(1 << 11) includingResourceValuesForKeys:nil relativeToURL:nil error:&error];
@@ -61,6 +56,7 @@ NSDictionary* prepareGuestPlugInConfig(NSBundle* guestBundle, NSError** errorOut
             @"guestContainerInfo": NSUserDefaults.guestContainerInfo ?: @{},
             @"appGroupPath": NSUserDefaults.lcAppGroupPath ?: @"",
             @"parentContainerPath": guestExtensionsContainerURL.path,
+            @"privacy": privacy,
             @"lcHomePath": @(getenv("LC_HOME_PATH")),
     };
 
@@ -130,7 +126,13 @@ void hook_readyPlugIns(id self, SEL _cmd, NSArray<PKHostPlugIn*>* plugins, bool 
     }
 
     [LCLivePlugIn startServer];
-    LCLivePlugIn* lp = [[LCLivePlugIn alloc] initWithUUID:[plugin uuid] configuration:prepareGuestPlugInConfig(guestBundle, nil)];
+    NSError *configurationError = nil;
+    NSDictionary *configuration = prepareGuestPlugInConfig(guestBundle, &configurationError);
+    if (!configuration) {
+        ready(configurationError ?: LCGuestExtensionError(@"No container configuration"), nil, nil);
+        return;
+    }
+    LCLivePlugIn* lp = [[LCLivePlugIn alloc] initWithUUID:[plugin uuid] configuration:configuration];
     
     orig_readyPlugIns(self, _cmd, plugins, synchronously, environment, languages, persona, sandbox, ^(NSError *error, NSArray<NSNumber *> *pids,NSArray<NSUUID *> *uuids) {
         do {

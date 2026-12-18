@@ -2,24 +2,20 @@
 #import "utils.h"
 #import "LCSharedUtils.h"
 #import "Tweaks.h"
+#import "Privacy/LCPrivacyRuntime.h"
 #include "../../litehook/src/litehook.h"
 #include "../LCMachOUtils.h"
 #include <dlfcn.h>
 
-BOOL isolateAppGroup = NO;
-static NSString *extensionParentContainerPath;
-void* webKitHeader = 0;
-void NSFMGuestExtensionHooksInit(NSString *parentContainerPath) {
-    extensionParentContainerPath = parentContainerPath;
-    isolateAppGroup = [NSUserDefaults.guestContainerInfo[@"isolateAppGroup"] boolValue];
-    swizzle(NSFileManager.class, @selector(containerURLForSecurityApplicationGroupIdentifier:), @selector(hook_containerURLForSecurityApplicationGroupIdentifier:));
-}
+static void *webKitHeader;
+BOOL NSFMGuestHooksInit(BOOL extension) {
+    SEL original = @selector(containerURLForSecurityApplicationGroupIdentifier:);
+    SEL replacement = @selector(hook_containerURLForSecurityApplicationGroupIdentifier:);
+    if (!class_getInstanceMethod(NSFileManager.class, original) ||
+        !class_getInstanceMethod(NSFileManager.class, replacement)) return NO;
+    swizzle(NSFileManager.class, original, replacement);
+    if (extension) return YES;
 
-void NSFMGuestHooksInit(void) {
-    NSDictionary* infoDict = [NSUserDefaults guestContainerInfo];
-    isolateAppGroup = [infoDict[@"isolateAppGroup"] boolValue];
-    swizzle(NSFileManager.class, @selector(containerURLForSecurityApplicationGroupIdentifier:), @selector(hook_containerURLForSecurityApplicationGroupIdentifier:));
-    
     /// To fix https://github.com/LiveContainer/LiveContainer/issues/888 i.e. WebKit being unable to save cookie issue, we have to hook -[NSFileManager createDirectoryAtPath:withIntermediateDirectories:attributes:error:] so that WebKit still creates bookmark for the symlinked lc's cookies folder, which is resolved by the kernel to the app's cookies folder
     /// see https://github.com/apple-oss-distributions/WebKit/blob/0c8cf3581e5c01d970ea411128007c9325ba2d48/Source/WebKit/Shared/Cocoa/SandboxExtensionCocoa.mm#L159 and https://github.com/apple-oss-distributions/WebKit/blob/0c8cf3581e5c01d970ea411128007c9325ba2d48/Source/WebKit/UIProcess/WebsiteData/WebsiteDataStore.cpp#L2225
     /// WebKit::WebsiteDataStore::createHandleFromResolvedPathIfPossible requires WebKit::WebsiteDataStore::resolvedCookieStorageDirectory to return a non-empty path to create a bookmark, which is possible when WebKit::resolveAndCreateReadWriteDirectoryForSandboxExtension is non-empty. However if -[NSFileManager createDirectoryAtPath:withIntermediateDirectories:attributes:error:] returns false for cookies folder since it's a symlink, resolveAndCreateReadWriteDirectoryForSandboxExtension will return empty value. So that com.apple.WebKit.Networking process does not receive the bookmark and is unable to access the cookies folder.
@@ -31,31 +27,27 @@ void NSFMGuestHooksInit(void) {
     if(!webKitHeader) {
         dlopen("/System/Library/Frameworks/WebKit.framework/WebKit", RTLD_GLOBAL);
         webKitHeader = LCGetLoadedImageHeader(0, "/System/Library/Frameworks/WebKit.framework/WebKit");
-        saveCachedSymbol(@"webKitHeader", dscPtr, webKitHeader-dscPtr);
+        if (webKitHeader && dscPtr) saveCachedSymbol(@"webKitHeader", dscPtr, webKitHeader-dscPtr);
     }
     
-    swizzle(NSFileManager.class, @selector(createDirectoryAtPath:withIntermediateDirectories:attributes:error:), @selector(hook_createDirectoryAtPath:withIntermediateDirectories:attributes:error:));
-    
+    if (webKitHeader && class_getInstanceMethod(NSFileManager.class, @selector(createDirectoryAtPath:withIntermediateDirectories:attributes:error:))) {
+        swizzle(NSFileManager.class, @selector(createDirectoryAtPath:withIntermediateDirectories:attributes:error:), @selector(hook_createDirectoryAtPath:withIntermediateDirectories:attributes:error:));
+    }
+    return YES;
 }
 
 // NSFileManager simulate app group
 @implementation NSFileManager(LiveContainerHooks)
 
 - (nullable NSURL *)hook_containerURLForSecurityApplicationGroupIdentifier:(NSString *)groupIdentifier {
-    if([groupIdentifier isEqualToString:[NSClassFromString(@"LCSharedUtils") appGroupID]]) {
-        return [NSURL fileURLWithPath: NSUserDefaults.lcAppGroupPath];
-    }
-    NSURL *result;
-    if(isolateAppGroup) {
-        NSString *homePath = extensionParentContainerPath ?: @(getenv("HOME"));
-        result = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/LCAppGroup/%@", homePath, groupIdentifier]];
-    } else if (NSUserDefaults.lcAppGroupPath){
-        result = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/LiveContainer/Data/AppGroup/%@", NSUserDefaults.lcAppGroupPath, groupIdentifier]];
-    } else {
-        result = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%s/Documents/Data/AppGroup/%@", getenv("LC_HOME_PATH"), groupIdentifier]];
-    }
-    [NSFileManager.defaultManager createDirectoryAtURL:[result URLByAppendingPathComponent:@"Library/Caches"] withIntermediateDirectories:YES attributes:nil error:nil];
-    return result;
+    // Never return the host management directory for a guest group request.
+    if (![groupIdentifier isKindOfClass:NSString.class] ||
+        !LCValidGroupName(groupIdentifier.UTF8String, [groupIdentifier lengthOfBytesUsingEncoding:NSUTF8StringEncoding]) ||
+        [groupIdentifier isEqualToString:LCSharedUtils.appGroupID]) return nil;
+    NSString *root = LCGuestGroupRoot();
+    NSString *path = LCEnsureDirectories(root, @[groupIdentifier, @"Library", @"Caches"]);
+    if (!path) return nil;
+    return [NSURL fileURLWithPath:[root stringByAppendingPathComponent:groupIdentifier] isDirectory:YES];
 }
 
 - (bool)hook_createDirectoryAtPath:(NSString *)path withIntermediateDirectories:(BOOL)createIntermediates attributes:(NSDictionary<NSFileAttributeKey,id> *)attributes error:(NSError *__autoreleasing  _Nullable *)error {

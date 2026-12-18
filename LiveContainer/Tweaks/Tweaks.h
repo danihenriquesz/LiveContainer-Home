@@ -9,10 +9,9 @@ void swizzle(Class class, SEL originalAction, SEL swizzledAction);
 bool performHookDyldApi(const char* functionName, uint32_t adrpOffset, void** origFunction, void* hookFunction);
 
 void NUDGuestHooksInit(void);
-void SecItemGuestHooksInit(void);
+BOOL SecItemGuestHooksInit(NSInteger slot, NSString *owner, BOOL allowed);
 void DyldHooksInit(bool hideLiveContainer, bool hookDlopen, uint32_t spoofSDKVersion);
-void NSFMGuestHooksInit(void);
-void NSFMGuestExtensionHooksInit(NSString *parentContainerPath);
+BOOL NSFMGuestHooksInit(BOOL extension);
 void NSURLSCGuestHooksInit(void);
 void initDead10ccFix(void);
 void IDFVHookInit(NSUUID* uuid);

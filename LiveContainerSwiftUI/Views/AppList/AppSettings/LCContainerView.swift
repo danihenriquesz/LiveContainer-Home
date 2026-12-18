@@ -274,6 +274,7 @@ struct LCContainerView : View {
         }
         do {
             let fm = FileManager.default
+            try await LCUtils.removeAppKeychain(at: container.containerURL, retire: true)
             try fm.removeItem(at: container.containerURL)
         } catch {
             errorInfo = error.localizedDescription
@@ -306,7 +307,12 @@ struct LCContainerView : View {
             return
         }
         
-        LCUtils.removeAppKeychain(dataUUID: container.folderName)
+        do {
+            try await LCUtils.removeAppKeychain(at: container.containerURL)
+        } catch {
+            errorInfo = error.localizedDescription
+            errorShow = true
+        }
     }
     
     func deleteData() async {

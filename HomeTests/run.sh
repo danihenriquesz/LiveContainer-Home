@@ -10,3 +10,4 @@ cc -std=gnu11 -Wall -Wextra -Werror HomeTests/model.c -o "$work/model-tests"
 "$work/model-tests"
 find LiveContainerSwiftUI -type f -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse -target arm64-apple-ios15.0
 python3 HomeTests/check.py
+bash HomeTests/Privacy/run.sh
