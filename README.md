@@ -13,17 +13,20 @@ A Dock aceita até quatro apps. Os atalhos que dão lugar às apps continuam dis
 
 O modo completo mantém os separadores e as opções avançadas. Em iOS 15, a barra de separadores também fica visível no ecrã inicial. A multitarefa requer iOS ou iPadOS 16 ou posterior e as extensões da app. Se a multitarefa estiver definida como modo de abertura padrão, o menu de pressão longa mostra a opção de abertura normal.
 
-## Versão de teste 1.1.1
+## Versão de teste 1.1.2
 
-Esta versão repõe a navegação e a paginação da 1.0.0 para investigar um encerramento inesperado após o arranque da 1.1.0. O iOS volta a gerir a frequência do ecrã sem pedidos adicionais da interface. A causa ainda está por confirmar.
+Esta versão mantém a navegação da 1.1.1 e oferece 27 perfis de modelo para testes locais em apps de 64 bits.
 
-Para comparar, instala a mesma variante por cima da anterior e mantém as definições. Abre o LiveContainer e espera 30 segundos sem tocar no ecrã. Depois, desliza entre páginas e experimenta a pesquisa. Se a app fechar, regista em que passo aconteceu, o modelo do dispositivo e a versão do iOS.
+1. Mantém o ícone premido e abre as definições da app. Em **Modelo simulado**, escolhe uma família e um modelo. As duas variantes do iPhone 18 Pro Max estão identificadas pelos códigos `iPhone19,7` e `iPhone19,3`. A escolha da versão anterior mantém-se.
+2. Toca em **Verificar perfil local**. O LiveContainer lê a preferência guardada e testa a conversão do código do modelo localmente. Este teste funciona sem abrir a app e sem enviar dados. A informação apresentada por cada app ou serviço pode ser diferente.
+3. Se a app já estiver aberta, fecha todas as janelas dessa app e volta a abri-la. A alteração aplica-se a todos os contentores da mesma instalação. Para desativar a simulação, escolhe **Dispositivo real**.
 
-### Funcionalidades mantidas da 1.1.0
+Uma preferência inválida pode ser reposta individualmente. Se outra instância já tiver mudado o modelo, o seletor mostra a escolha mais recente antes de permitir que a substituas.
+
+### Outras opções do ecrã inicial
 
 - **Dock**. Desativa **Mostrar Dock** em **… → Personalizar**. As apps fixadas aparecem na grelha e regressam à mesma posição quando reativas a Dock. A barra de janelas da multitarefa continua independente.
 - **Multitarefa**. Duas janelas no canto superior direito do ícone indicam que a app abre em multitarefa por predefinição. A escolha individual tem prioridade sobre a opção geral. O cadeado fica à esquerda.
-- **Modelo simulado**. Mantém o ícone premido, entra nas definições da app e escolhe um modelo, por exemplo **iPhone 18 Pro Max**. Fecha a app em todas as janelas e abre-a de novo. Para repor, escolhe **Dispositivo real** e reinicia a app.
 
 O perfil é guardado por instalação da app e aplica-se a todos os seus contentores. Atua sobre as consultas diretas a `uname` e `hw.machine` no código da app de 64 bits e das bibliotecas nela incluídas. Outras consultas podem devolver o modelo real. A versão do sistema, os identificadores pessoais, o ecrã e as capacidades físicas mantêm-se. A opção não se aplica ao emulador de 32 bits nem ao SideStore integrado. Consulta a [lista de modelos do DeviceKit](https://github.com/devicekit/DeviceKit/blob/master/Source/Device.generated.swift).
 
@@ -31,7 +34,7 @@ O perfil é guardado por instalação da app e aplica-se a todos os seus content
 
 Usa a secção **Releases** desta fork para obter a versão Home. Escolhe uma das variantes, com ou sem SideStore. A instalação precisa de assinatura através de um método compatível. Mantém as extensões e faz uma cópia dos dados antes de substituir outra instalação com o mesmo identificador.
 
-O workflow **LiveContainer Home** no GitHub Actions compila as duas variantes. Só publica a versão de teste `home-v1.1.1` quando executado em `main` com **publish** ativo. O Codemagic executa os mesmos testes e prepara os ficheiros sem publicar. A publicação inclui o código da revisão compilada, o submódulo fixado e as somas SHA-256.
+O workflow **LiveContainer Home** no GitHub Actions compila as duas variantes. Só publica a versão de teste `home-v1.1.2` quando executado em `main` com **publish** ativo. O Codemagic executa os mesmos testes e prepara os ficheiros sem publicar. A publicação inclui o código da revisão compilada, o submódulo fixado e as somas SHA-256.
 
 Para compilar numa cópia Git limpa em macOS com Xcode 27.2 e Homebrew, inicializa os submódulos e executa `bash HomeBuild/build.sh`. Os testes de lógica também correm em Linux com Swift e Python 3 através de `bash HomeTests/run.sh`. A [lista de testes em dispositivo](HomeTests/DEVICE.md) identifica o que ainda exige verificação em iPhone ou iPad.
 
