@@ -4,6 +4,34 @@
 #include <stdio.h>
 
 int main(void) {
+    const char *const profiles[] = {
+        "iPhone19,7", "iPhone19,3", "iPhone19,2", "iPhone19,4", "iPhone18,2",
+        "iPhone18,1", "iPhone18,3", "iPhone18,4", "iPhone18,5", "iPhone17,2",
+        "iPhone17,1", "iPhone17,4", "iPhone17,3", "iPhone17,5", "iPhone16,2",
+        "iPhone16,1", "iPhone15,5", "iPhone15,4", "iPhone15,3", "iPhone15,2",
+        "iPhone14,8", "iPhone14,7", "iPhone14,3", "iPhone14,2", "iPhone14,5",
+        "iPhone14,4", "iPhone14,6"
+    };
+    for (size_t idx = 0; idx < sizeof(profiles)/sizeof(profiles[0]); ++idx) {
+        const char *machine = LCSelectedMachine(profiles[idx]);
+        assert(machine && strcmp(machine, profiles[idx]) == 0);
+        char buffer[64] = {0};
+        size_t length = 0;
+        assert(LCReadMachine(machine, NULL, &length) == 0);
+        assert(length == strlen(machine) + 1 && length <= sizeof(buffer));
+        assert(LCReadMachine(machine, buffer, &length) == 0 && !strcmp(machine, buffer));
+#ifdef __APPLE__
+        struct utsname output;
+        lcGuestMachine = machine;
+        assert(LCGuestUname(&output) == 0 && !strcmp(output.machine, machine));
+        memset(buffer, 0, sizeof(buffer));
+        assert(LCGuestSysctlByName("hw.machine", buffer, &length, NULL, 0) == 0 && !strcmp(buffer, machine));
+        int query[] = {CTL_HW, HW_MACHINE};
+        memset(buffer, 0, sizeof(buffer));
+        assert(LCGuestSysctl(query, 2, buffer, &length, NULL, 0) == 0 && !strcmp(buffer, machine));
+#endif
+    }
+    puts("OK: 27 local model profiles");
     const char *machine = LCSelectedMachine("iPhone19,7");
     assert(machine && strcmp(machine, "iPhone19,7") == 0);
     assert(!LCSelectedMachine(NULL) && !LCSelectedMachine("") && !LCSelectedMachine("iPhone00,0"));

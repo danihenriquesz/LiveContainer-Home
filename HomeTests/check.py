@@ -1,6 +1,7 @@
 """Check the Home catalog, then exercise the package checks with in-memory fixtures."""
 from io import BytesIO
 from pathlib import Path
+import hashlib
 import json
 import plistlib
 import re
@@ -26,10 +27,24 @@ print(f"OK: {len(home)} launcher strings in three languages")
 profiles = Path("LiveContainerSwiftUI/Models/LCDeviceProfile.swift").read_text()
 runtime = Path("LiveContainer/LCDeviceModel.h").read_text()
 identifiers = re.compile(r'"(iPhone\d+,\d+)"')
-assert set(identifiers.findall(profiles)) == set(identifiers.findall(runtime))
+catalog_codes = identifiers.findall(profiles)
+assert len(catalog_codes) == len(set(catalog_codes)) == 27
+test_profiles = Path("HomeTests/model.c").read_text().split("profiles[] = {", 1)[1].split("};", 1)[0]
+assert set(catalog_codes) == set(identifiers.findall(runtime)) == set(identifiers.findall(test_profiles))
+assert "LCDeviceModelIdentifier" in profiles and "LCDeviceModelIdentifier" in Path("LiveContainer/LCBootstrap.m").read_text()
 print("OK: device profile identifiers match")
 
 views = Path("LiveContainerSwiftUI/Views")
+# This profile-only pre-release must preserve the tested 1.1.1 launcher.
+navigation_111 = {
+    "LCTabView.swift": "00346adc9edf462cb9091f135ce01ebb038f70136cda4b6012e27db69d433b73",
+    "AppList/LCHomeView.swift": "e3d8971adc6156e9122141d4eeee3984836accbb06b0e2448ea447ba025f1392",
+    "AppList/LCHomeLayout.swift": "c7d25d1e2da2e89805a54742031524d0feb71cc16b4c03966c8d973965a08368",
+    "AppList/LCAppListView.swift": "9f7cfb54d00b382f0f23a5f5bdb9ad9b0949876ab7a938c8501f9eb3764ffcb2",
+}
+for name, digest in navigation_111.items():
+    assert hashlib.sha256((views / name).read_bytes()).hexdigest() == digest, name
+print("OK: Home 1.1.1 navigation files are byte-identical")
 tabs = (views / "LCTabView.swift").read_text()
 home_view = (views / "AppList/LCHomeView.swift").read_text()
 assert "TabView(selection: $page)" in home_view and ".tabViewStyle(.page(" in home_view

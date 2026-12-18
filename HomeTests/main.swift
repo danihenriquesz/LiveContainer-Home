@@ -102,3 +102,72 @@ for device in LCDeviceProfile.allCases {
     precondition((device.name == nil) == (device == .real))
 }
 print("OK: Dock off and restored, multitasking overrides, classic mode and device profiles")
+
+// Real on-disk fixtures, with a second installation and unrelated container data.
+func verifyLocalProfiles() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("LCAppInfo.plist")
+    let store = LCDeviceProfileStore(file: file)
+    let other = LCDeviceProfileStore(file: dir.appendingPathComponent("Second.plist"))
+    let profiles = Array(LCDeviceProfile.allCases.dropFirst())
+    precondition(profiles.count == 27 && profiles == LCDeviceProfile.groups.flatMap { $0.options })
+    precondition(Set(profiles.compactMap { $0.menuName }).count == profiles.count)
+    precondition(LCDeviceProfile(saved: "iPhone19,3").name == LCDeviceProfile.proMax18.name)
+    let data: [String: Any] = ["LCDataUUID": "test", "containers": [["name": "Teste", "n": 2]],
+                               "localData": Data([0, 7, 42]), "isLocked": true]
+    func write(_ value: Any, _ target: URL, _ format: PropertyListSerialization.PropertyListFormat = .binary) throws {
+        let bytes = try PropertyListSerialization.data(fromPropertyList: value, format: format, options: 0)
+        try bytes.write(to: target)
+    }
+    func expect(_ expected: LCDeviceProfile, in store: LCDeviceProfileStore) throws {
+        let actual = try store.read()
+        precondition(actual == expected)
+    }
+    func expectFailure(_ action: () throws -> Void) {
+        do { try action() } catch { return }
+        fatalError("Expected the profile check to fail")
+    }
+    expectFailure { try store.save(.proMax18, replacing: .real) }
+    precondition(!FileManager.default.fileExists(atPath: file.path))
+    try write(data, other.file)
+    for format in [PropertyListSerialization.PropertyListFormat.binary, .xml] {
+        try write(data, file, format)
+        try expect(.real, in: store)
+        var current = LCDeviceProfile.real
+        for profile in profiles {
+            try store.save(profile, replacing: current)
+            try expect(profile, in: LCDeviceProfileStore(file: file))
+            try expect(.real, in: other)
+            current = profile
+        }
+        try store.save(.real, replacing: current)
+        try expect(.real, in: store)
+        let result = try PropertyListSerialization.propertyList(from: Data(contentsOf: file), options: [], format: nil)
+        precondition(NSDictionary(dictionary: data).isEqual(result))
+    }
+    try store.save(.proMax18, replacing: .real)
+    expectFailure { try store.save(.pro17, replacing: .real) }
+    try expect(.proMax18, in: store)
+    try store.save(.proMax18, replacing: .proMax18)
+    for invalid in ["iPhone99,1" as Any, NSNumber(value: 7), "iPhone19,7\0other" as Any] {
+        var test = data
+        test[LCDeviceProfileStore.key] = invalid
+        try write(test, file)
+        expectFailure { _ = try store.read() }
+        expectFailure { try store.save(.air, replacing: .real) }
+        try store.save(.real, replacing: .real)
+        try expect(.real, in: store)
+    }
+    for broken in [Data(), Data("not a plist".utf8)] {
+        try broken.write(to: file)
+        expectFailure { try store.save(.proMax18, replacing: .real) }
+        let untouched = try Data(contentsOf: file)
+        precondition(untouched == broken)
+    }
+    try write(["unexpected"], file)
+    expectFailure { try store.save(.real, replacing: .real) }
+    print("OK: 27 profiles, XML and binary settings, reset, app isolation, conflicts and corrupt input")
+}
+try verifyLocalProfiles()
