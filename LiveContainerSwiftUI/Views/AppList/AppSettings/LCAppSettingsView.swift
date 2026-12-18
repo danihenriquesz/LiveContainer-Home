@@ -256,17 +256,7 @@ struct LCAppSettingsView: View {
             
             // LiveContainer Home • 2026-12-18
             if !model.uiIs32bit {
-                Section {
-                    Picker("lc.home.deviceModel".loc, selection: $model.uiDeviceModel) {
-                        ForEach(LCDeviceProfile.allCases, id: \.self) { profile in
-                            Text(verbatim: profile.name ?? "lc.home.realDevice".loc).tag(profile)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .accessibilityIdentifier("app.deviceModel")
-                } footer: {
-                    Text("lc.home.deviceHint".loc)
-                }
+                LCDeviceProfileSection(model: model)
             }
 
             Section {
@@ -906,5 +896,127 @@ extension LCAppSettingsView : LCSelectContainerViewDelegate {
         }
         appInfo.containers = model.uiContainers;
 
+    }
+}
+
+// Keep profile configuration in the existing form. No navigation or startup work.
+private struct LCDeviceProfileSection: View {
+    @ObservedObject var model: LCAppModel
+    @Environment(\.scenePhase) private var phase
+    @State private var status: Status = .idle
+    @State private var openWindows = false
+
+    private enum Status { case idle, checked, error, invalid, conflict }
+
+    var body: some View {
+        Section {
+            Menu {
+                option(.real)
+                Divider()
+                ForEach(LCDeviceProfile.groups.indices, id: \.self) { i in
+                    let family = LCDeviceProfile.groups[i]
+                    Menu {
+                        ForEach(family.options, id: \.self) { item in option(item) }
+                    } label: {
+                        if family.options.contains(model.uiDeviceModel) {
+                            Label(family.title, systemImage: "checkmark")
+                        } else {
+                            Text(verbatim: family.title)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "iphone")
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("lc.home.deviceModel".loc)
+                            .foregroundColor(.primary)
+                        Text(verbatim: model.uiDeviceModel.name ?? "lc.home.realDevice".loc)
+                            .multilineTextAlignment(.leading)
+                        if model.uiDeviceModel != .real {
+                            Text(verbatim: model.uiDeviceModel.rawValue)
+                                .font(.caption.monospaced())
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("app.deviceModel")
+            .disabled(model.isSigningInProgress)
+
+            Button { check() } label: {
+                Label("lc.home.checkProfile".loc, systemImage: "checkmark.circle")
+            }
+            .disabled(model.isSigningInProgress)
+            .accessibilityIdentifier("app.checkProfile")
+
+            if status == .invalid {
+                Button("lc.home.resetProfile".loc) { check(saving: .real) }
+                    .disabled(model.isSigningInProgress)
+            }
+        } footer: {
+            VStack(alignment: .leading, spacing: 6) {
+                switch status {
+                case .checked:
+                    Label(model.uiDeviceModel == .real ? "lc.home.realChecked".loc : "lc.home.profileChecked".loc,
+                          systemImage: "checkmark.circle.fill")
+                        .foregroundColor(.green)
+                case .invalid: warning("lc.home.invalidProfile".loc)
+                case .conflict: warning("lc.home.changedProfile".loc)
+                case .error: warning("lc.home.profileError".loc)
+                case .idle: EmptyView()
+                }
+                if openWindows { warning("lc.home.openWindows".loc) }
+                Text("lc.home.deviceHint".loc)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .onAppear { check(quiet: true) }
+        .onChange(of: phase) { if $0 == .active { check(quiet: true) } }
+        .onChange(of: model.isSigningInProgress) { if !$0 { check(quiet: true) } }
+    }
+
+    private func option(_ profile: LCDeviceProfile) -> some View {
+        Button {
+            check(saving: profile)
+        } label: {
+            let title = profile.menuName ?? "lc.home.realDevice".loc
+            if model.uiDeviceModel == profile && status != .invalid {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(verbatim: title)
+            }
+        }
+    }
+
+    private func warning(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .foregroundColor(.orange)
+    }
+
+    private func check(saving choice: LCDeviceProfile? = nil, quiet: Bool = false) {
+        guard !model.isSigningInProgress else { return }
+        openWindows = model.uiContainers.contains { MultitaskManager.isUsing(container: $0.folderName) }
+        do {
+            try model.checkDeviceProfile(saving: choice)
+            status = quiet ? .idle : .checked
+        } catch LCDeviceProfileStore.Issue.invalidProfile {
+            status = .invalid
+        } catch LCDeviceProfileStore.Issue.conflict {
+            do {
+                try model.checkDeviceProfile()
+                status = .conflict
+            } catch {
+                status = .error
+            }
+        } catch {
+            status = .error
+        }
     }
 }
