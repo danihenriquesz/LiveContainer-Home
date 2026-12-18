@@ -12,6 +12,8 @@ final class LCAppBannerRootView: UIView {
     let runControl = LCAppBannerRunControl()
 
     private let visualBackgroundView = UIView()
+    // LiveContainer Home • 2026-12-18
+    private let windows = LCMultitaskBadge(frame: .zero)
     private let iconImageView = UIImageView()
     private let nameLabel = UILabel()
     private let versionLabel = UILabel()
@@ -56,6 +58,8 @@ final class LCAppBannerRootView: UIView {
         iconImageView.layer.cornerCurve = .continuous
         iconImageView.clipsToBounds = true
         iconImageView.isAccessibilityElement = false
+        windows.translatesAutoresizingMaskIntoConstraints = false
+        iconImageView.addSubview(windows)
 
         configureLabel(nameLabel, font: .systemFont(ofSize: 16, weight: .bold))
         configureLabel(versionLabel, font: .systemFont(ofSize: 12))
@@ -105,6 +109,10 @@ final class LCAppBannerRootView: UIView {
             iconImageView.centerYAnchor.constraint(equalTo: centerYAnchor),
             iconImageView.widthAnchor.constraint(equalToConstant: 60),
             iconImageView.heightAnchor.constraint(equalToConstant: 60),
+            windows.rightAnchor.constraint(equalTo: iconImageView.rightAnchor, constant: -3),
+            windows.topAnchor.constraint(equalTo: iconImageView.topAnchor, constant: 3),
+            windows.widthAnchor.constraint(equalToConstant: 18),
+            windows.heightAnchor.constraint(equalToConstant: 18),
 
             detailStack.leadingAnchor.constraint(equalTo: iconImageView.trailingAnchor, constant: 10),
             detailStack.trailingAnchor.constraint(lessThanOrEqualTo: runControl.leadingAnchor, constant: -10),
@@ -129,6 +137,7 @@ final class LCAppBannerRootView: UIView {
         appInfo: LCAppInfo,
         dynamicColors: Bool,
         darkModeIcon: Bool,
+        multitask: Bool,
         traitCollection: UITraitCollection
     ) {
         let icon = appInfo.iconIsDarkIcon(darkModeIcon) ?? UIImage()
@@ -137,6 +146,7 @@ final class LCAppBannerRootView: UIView {
         let textColor = Self.readableTextColor(for: accentColor, traitCollection: traitCollection)
 
         iconImageView.image = icon
+        windows.isHidden = !multitask
         nameLabel.text = model.displayName
         nameLabel.textColor = .label
         versionLabel.text = "\(model.version) - \(model.bundleIdentifier)"
@@ -167,6 +177,7 @@ final class LCAppBannerRootView: UIView {
         )
 
         var accessibilityParts = [model.displayName, "\(model.version) - \(model.bundleIdentifier)"]
+        if multitask { accessibilityParts.append("lc.home.opensInWindow".loc) }
         if !model.uiRemark.isEmpty {
             accessibilityParts.append(model.uiRemark)
         }

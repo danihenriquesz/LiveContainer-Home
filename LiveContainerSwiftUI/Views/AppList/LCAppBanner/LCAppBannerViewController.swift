@@ -12,6 +12,7 @@ struct LCAppBannerConfiguration {
     let model: LCAppModel
     let dynamicColors: Bool
     let darkModeIcon: Bool
+    let multitask: Bool
 }
 
 
@@ -75,23 +76,15 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         cleanupExportTemporaryDirectory()
     }
 
-    func update(
-        model: LCAppModel,
-        dynamicColors: Bool,
-        darkModeIcon: Bool
-    ) {
+    func update(_ config: LCAppBannerConfiguration) {
+        configuration = config
         loadViewIfNeeded()
-        configuration = LCAppBannerConfiguration(
-            model: model,
-            dynamicColors: dynamicColors,
-            darkModeIcon: darkModeIcon
-        )
         refreshView()
     }
 
     private func refreshView() {
         if let homeIcon {
-            homeIcon.update(model: configuration.model, dark: configuration.darkModeIcon)
+            homeIcon.update(model: configuration.model, dark: configuration.darkModeIcon, multitask: configuration.multitask)
             return
         }
         bannerView.update(
@@ -99,6 +92,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
             appInfo: configuration.model.appInfo,
             dynamicColors: configuration.dynamicColors,
             darkModeIcon: configuration.darkModeIcon,
+            multitask: configuration.multitask,
             traitCollection: traitCollection
         )
     }
@@ -194,7 +188,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
             })
         }
 
-        if let homePin {
+        if let homePin, homePin.showDock {
             let title = homePin.pinned ? "lc.home.unpin".loc : (homePin.enabled ? "lc.home.pin".loc : "lc.home.full".loc)
             sectionChildren.append(UIAction(
                 title: title,

@@ -24,7 +24,7 @@ struct LCAppBanner: UIViewControllerRepresentable {
 
     @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) private var dynamicColors = true
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false
-    private let sharedModel = DataManager.shared.model
+    @AppStorage("LCLaunchInMultitaskMode") private var globalMultitask = false
 
     private let homePin: LCHomePin?
 
@@ -34,8 +34,12 @@ struct LCAppBanner: UIViewControllerRepresentable {
         self.delegate = delegate
     }
 
+    private var config: LCAppBannerConfiguration {
+        LCAppBannerConfiguration(model: model, dynamicColors: dynamicColors, darkModeIcon: darkModeIcon,
+                                 multitask: model.launchesInMultitask(global: globalMultitask))
+    }
+
     func makeUIViewController(context: Context) -> UIViewController {
-        let config = LCAppBannerConfiguration(model: model, dynamicColors: dynamicColors, darkModeIcon: darkModeIcon)
         return LCAppBannerViewController(delegate: delegate, config: config, homePin: homePin)
     }
 
@@ -44,11 +48,7 @@ struct LCAppBanner: UIViewControllerRepresentable {
             return
         }
         viewController.homePin = homePin
-        viewController.update(
-            model: model,
-            dynamicColors: dynamicColors,
-            darkModeIcon: darkModeIcon
-        )
+        viewController.update(config)
     }
 
     @available(iOS 16.0, *)

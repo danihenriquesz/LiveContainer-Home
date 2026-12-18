@@ -2,9 +2,37 @@
 import UIKit
 
 struct LCHomePin {
+    let showDock: Bool
     let pinned: Bool
     let enabled: Bool
     let toggle: () -> Void
+}
+
+// A small two-window glyph stays inside the icon, even with large icons
+// or a right-to-left interface. Its background keeps it legible on photos.
+final class LCMultitaskBadge: UIView {
+    private let glyph = UIImageView(image: UIImage(systemName: "rectangle.on.rectangle",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 10, weight: .bold)))
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = UIColor(white: 0.06, alpha: 0.84)
+        layer.borderWidth = 0.75
+        layer.borderColor = UIColor.white.withAlphaComponent(0.82).cgColor
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        glyph.contentMode = .scaleAspectFit
+        glyph.tintColor = .white
+        addSubview(glyph)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layer.cornerRadius = bounds.width / 2
+        glyph.frame = bounds.insetBy(dx: 3, dy: 3)
+    }
 }
 
 // The existing banner controller owns the tap, authentication, window
@@ -12,6 +40,7 @@ struct LCHomePin {
 final class LCHomeIcon: UIControl {
     private let image = UIImageView()
     private let badge = UIImageView(image: UIImage(systemName: "lock.circle.fill"))
+    private let windows = LCMultitaskBadge(frame: .zero)
     private let progress = CAShapeLayer()
     private let shade = CALayer()
 
@@ -37,6 +66,7 @@ final class LCHomeIcon: UIControl {
         badge.clipsToBounds = true
         badge.layer.cornerRadius = 9
         addSubview(badge)
+        addSubview(windows)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -49,7 +79,10 @@ final class LCHomeIcon: UIControl {
         super.layoutSubviews()
         layer.cornerRadius = bounds.width * 0.224
         image.frame = bounds
-        badge.frame = CGRect(x: bounds.maxX - 21, y: 3, width: 18, height: 18)
+        let size = min(19, max(15, (bounds.width * 0.29).rounded()))
+        badge.frame = CGRect(x: 3, y: 3, width: size, height: size)
+        badge.layer.cornerRadius = size / 2
+        windows.frame = CGRect(x: bounds.maxX - size - 3, y: 3, width: size, height: size)
         shade.frame = bounds
         progress.frame = bounds
         progress.path = UIBezierPath(
@@ -59,18 +92,24 @@ final class LCHomeIcon: UIControl {
         ).cgPath
     }
 
-    func update(model: LCAppModel, dark: Bool) {
+    func update(model: LCAppModel, dark: Bool, multitask: Bool) {
         image.image = model.appInfo.iconIsDarkIcon(dark) ?? UIImage(systemName: "app.fill")
         isEnabled = !model.isAppRunning && !model.isSigningInProgress
         badge.isHidden = !model.uiIsLocked || model.isSigningInProgress
+        windows.isHidden = !multitask || model.isSigningInProgress
         shade.isHidden = !model.isSigningInProgress
         progress.isHidden = shade.isHidden
         progress.strokeEnd = max(0.025, min(1, CGFloat(model.signProgress)))
         accessibilityTraits = isEnabled ? .button : [.button, .notEnabled]
         accessibilityLabel = model.displayName
         accessibilityHint = "lc.home.press".loc
-        accessibilityValue = model.isSigningInProgress
-            ? NumberFormatter.localizedString(from: NSNumber(value: model.signProgress), number: .percent)
-            : (model.uiContainers.count > 1 ? model.uiSelectedContainer?.name : nil)
+        if model.isSigningInProgress {
+            accessibilityValue = NumberFormatter.localizedString(from: NSNumber(value: model.signProgress), number: .percent)
+        } else {
+            var details: [String] = []
+            if multitask { details.append("lc.home.opensInWindow".loc) }
+            if model.uiContainers.count > 1, let name = model.uiSelectedContainer?.name { details.append(name) }
+            accessibilityValue = details.isEmpty ? nil : details.joined(separator: ", ")
+        }
     }
 }
