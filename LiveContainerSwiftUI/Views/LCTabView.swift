@@ -7,9 +7,6 @@
 
 import Foundation
 import SwiftUI
-import UIKit
-
-// LiveContainer Home • 2026-12-18
 
 struct LCTabView: View {
     @State var errorShow = false
@@ -52,7 +49,6 @@ struct LCTabView: View {
                 }
                 .tag(LCTabIdentifier.settings)
         }
-        .modifier(LCNavigationRefresh(active: scenePhase == .active))
         .downloadAlert(helper: downloadHelper)
         .environmentObject(downloadHelper)
         .alert("lc.common.error".loc, isPresented: $errorShow){
@@ -274,80 +270,5 @@ struct LCTabView: View {
             return
         }
         LCUtils.appGroupUserDefault.set(bookmark, forKey: "LCLaunchExtensionPrivateDocBookmark")
-    }
-}
-
-// One preference per launcher scene, independent of the number of icons.
-// On iOS 18+ UIKit only produces updates in response to activity.
-private struct LCNavigationRefresh: ViewModifier {
-    let active: Bool
-    @StateObject private var legacy = LCLegacyRefresh()
-
-    @ViewBuilder func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
-            content.background {
-                if active { LCNavigationUpdateView().allowsHitTesting(false) }
-            }
-        } else {
-            content
-                .simultaneousGesture(DragGesture(minimumDistance: 4)
-                    .onChanged { _ in if active { legacy.request() } }
-                    .onEnded { _ in if active { legacy.request() } })
-                .onChange(of: active) { if !$0 { legacy.stop() } }
-                .onDisappear { legacy.stop() }
-        }
-    }
-}
-
-private func navigationRate(_ maximum: Int) -> CAFrameRateRange {
-    let peak = Float(maximum)
-    return CAFrameRateRange(minimum: min(80, peak), maximum: peak, preferred: peak)
-}
-
-@available(iOS 18.0, *)
-private struct LCNavigationUpdateView: UIViewRepresentable {
-    final class Host: UIView {
-        private var link: UIUpdateLink?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            link?.isEnabled = false
-            link = nil
-            guard let screen = window?.windowScene?.screen, screen.maximumFramesPerSecond > 60 else { return }
-            let update = UIUpdateLink(view: self)
-            update.requiresContinuousUpdates = false
-            update.preferredFrameRateRange = navigationRate(screen.maximumFramesPerSecond)
-            update.isEnabled = true
-            link = update
-        }
-    }
-
-    func makeUIView(context: Context) -> Host { Host(frame: .zero) }
-    func updateUIView(_ host: Host, context: Context) {}
-}
-
-// Older UIKit lacks UIUpdateLink. Limit the display link to drags and settling.
-@MainActor private final class LCLegacyRefresh: NSObject, ObservableObject {
-    private var link: CADisplayLink?
-    private var deadline: CFTimeInterval = 0
-
-    func request() {
-        deadline = CACurrentMediaTime() + 0.55
-        guard link == nil, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return }
-        let peak = UIScreen.main.maximumFramesPerSecond
-        guard peak > 60 else { return }
-        let display = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        display.preferredFrameRateRange = navigationRate(peak)
-        display.add(to: .main, forMode: .common)
-        link = display
-    }
-
-    @objc private func tick(_ display: CADisplayLink) {
-        if display.targetTimestamp >= deadline { stop() }
-    }
-
-    func stop() {
-        link?.invalidate()
-        link = nil
     }
 }
