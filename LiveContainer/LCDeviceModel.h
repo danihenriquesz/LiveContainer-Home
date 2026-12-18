@@ -8,8 +8,13 @@
 // Never use arbitrary strings from an imported app as a machine identifier.
 static inline const char *LCSelectedMachine(const char *identifier) {
     static const char *const devices[] = {
-        "iPhone19,7", "iPhone19,2", "iPhone18,2", "iPhone18,1",
-        "iPhone18,3", "iPhone18,4", "iPhone17,2", "iPhone16,2"
+        "iPhone19,7", "iPhone19,3", "iPhone19,2", "iPhone19,4",
+        "iPhone18,2", "iPhone18,1", "iPhone18,3", "iPhone18,4",
+        "iPhone18,5", "iPhone17,2", "iPhone17,1", "iPhone17,4",
+        "iPhone17,3", "iPhone17,5", "iPhone16,2", "iPhone16,1",
+        "iPhone15,5", "iPhone15,4", "iPhone15,3", "iPhone15,2",
+        "iPhone14,8", "iPhone14,7", "iPhone14,3", "iPhone14,2",
+        "iPhone14,5", "iPhone14,4", "iPhone14,6"
     };
     if (!identifier || !*identifier) return NULL;
     for (size_t i = 0; i < sizeof(devices) / sizeof(devices[0]); ++i) {
@@ -46,7 +51,7 @@ static inline int LCReadMachine(const char *machine, void *out, size_t *length) 
     return 0;
 }
 
-#ifdef __APPLE__
+#if defined(__APPLE__) && !defined(LC_MODEL_PREVIEW_ONLY)
 #include <sys/types.h>
 #include <sys/sysctl.h>
 #include <sys/utsname.h>
