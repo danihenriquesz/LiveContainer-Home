@@ -16686,6 +16686,144 @@
         }
       }
     },
+    "lc.home.deviceHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit and reopen this app to apply the model to all its containers. Only the reported model changes. Some apps may still detect the actual device."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feche e abra este app de novo para aplicar o modelo a todos os seus contêineres. Só muda o modelo informado. Alguns apps ainda podem reconhecer o dispositivo real."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fecha e volta a abrir esta app para aplicar o modelo a todos os seus contentores. Só muda o modelo comunicado. Algumas apps podem continuar a reconhecer o dispositivo real."
+          }
+        }
+      }
+    },
+    "lc.home.deviceModel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Simulated model"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo simulado"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modelo simulado"
+          }
+        }
+      }
+    },
+    "lc.home.hiddenDockHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pinned apps stay on the Home Screen. Turn the Dock back on to restore their order."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os apps fixados aparecem na tela inicial. Ative o Dock novamente para restaurar a ordem deles."
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As apps fixadas aparecem na grelha. Volta a ativar a Dock para as repor na mesma ordem."
+          }
+        }
+      }
+    },
+    "lc.home.opensInWindow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens in multitasking mode"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre em multitarefa"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre em multitarefa"
+          }
+        }
+      }
+    },
+    "lc.home.realDevice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actual device"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dispositivo real"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dispositivo real"
+          }
+        }
+      }
+    },
+    "lc.home.showDock" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Dock"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar Dock"
+          }
+        },
+        "pt-PT" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar Dock"
+          }
+        }
+      }
+    },
     "lc.home.add" : {
       "extractionState" : "manual",
       "localizations" : {
