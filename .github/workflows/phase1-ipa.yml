@@ -1,0 +1,86 @@
+name: Phase 1 standalone IPA
+on:
+  push:
+    branches: [build/phase1-ipa-00b0514]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 18
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      PHASE1: 00b0514692fcc5a4022a8f7076f5e25f41daf65f
+      IPA: LiveContainer-Home-Fase1.ipa
+    steps:
+      - name: Check out the exact Phase 1 revision
+        uses: actions/checkout@v6
+        with:
+          ref: 00b0514692fcc5a4022a8f7076f5e25f41daf65f
+          persist-credentials: false
+          submodules: recursive
+      - name: Check the revision and run its tests
+        run: |
+          set -euo pipefail
+          git log -1 --format=%H
+          test "$(git rev-parse HEAD)" = "$PHASE1"
+          git submodule status
+          bash HomeTests/run.sh
+      - name: Archive the Release build for iPhone
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          if ! xcodebuild clean archive -project LiveContainer.xcodeproj -scheme LiveContainer \
+              -configuration Release -destination 'generic/platform=iOS' \
+              -archivePath "$RUNNER_TEMP/Phase1.xcarchive" \
+              -derivedDataPath "$RUNNER_TEMP/Phase1Derived" \
+              -onlyUsePackageVersionsFromResolvedFile > "$RUNNER_TEMP/Phase1-build.log" 2>&1; then
+            grep -E 'error:|failed with|Undefined symbols|FAILED' "$RUNNER_TEMP/Phase1-build.log" | cut -c1-500 || true
+            tail -30 "$RUNNER_TEMP/Phase1-build.log" | cut -c1-500
+            exit 1
+          fi
+          grep -E 'CLEAN SUCCEEDED|ARCHIVE SUCCEEDED' "$RUNNER_TEMP/Phase1-build.log"
+      - name: Package just the standalone variant and verify the app
+        run: |
+          set -euo pipefail
+          # Same standalone payload as the first zip in .github/build_github.sh.
+          mv "$RUNNER_TEMP/Phase1.xcarchive/Products/Applications" Payload
+          app=Payload/LiveContainer.app
+          mv "$app/Frameworks/SideStoreSupport.framework" "$RUNNER_TEMP/"
+          for part in "$app" "$app"/PlugIns/*.appex; do
+            echo "Inspecting $part"
+            plutil -extract CFBundleIdentifier raw "$part/Info.plist"
+            codesign -dv "$part" 2>&1 | grep -E 'Signature=|TeamIdentifier=|not signed|Authority=' || true
+            if codesign -d --entitlements - "$part" 2>/dev/null > "$RUNNER_TEMP/claims.plist" && test -s "$RUNNER_TEMP/claims.plist"; then
+              python3 -c 'import sys,plistlib; d=plistlib.load(open(sys.argv[1],"rb")); print("Keychain groups:",len(d.get("keychain-access-groups",[])),"App Groups:",len(d.get("com.apple.security.application-groups",[])))' "$RUNNER_TEMP/claims.plist"
+            fi
+          done
+          test ! -f "$app/embedded.mobileprovision"
+          zip -qry "$IPA" Payload -x '*/._*' '*/.DS_Store' '__MACOSX/*'
+          python3 - <<'PY'
+          import os, plistlib, zipfile
+          from HomeBuild.verify import verify, ROOT
+          p = os.environ["IPA"]
+          print("Verified standalone Home IPA", verify(p, False))
+          with zipfile.ZipFile(p) as z:
+              info = plistlib.loads(z.read(ROOT + "Info.plist"))
+              print("Embedded revision:", info.get("LCVersionInfo"), "Min iOS:", info["MinimumOSVersion"])
+              assert os.environ["PHASE1"][:7] in info["LCVersionInfo"]
+              assert info["CFBundleIdentifier"] == "com.kdt.livecontainer"
+              assert all(not f.endswith(".mobileprovision") for f in z.namelist())
+              lib = z.read(ROOT + "Frameworks/LiveContainerShared.framework/LiveContainerShared")
+              for marker in (b"LCProfileStore", b"LCHookEngine", b"KeychainRegistry.plist", b"lc.keychain", b"lc.appGroups"):
+                  assert marker in lib, marker
+              print("Phase 1 profile, engine and storage checks passed")
+          PY
+          shasum -a 256 "$IPA"
+          ls -l "$IPA"
+      - name: Keep the verified test IPA without publishing a release
+        uses: actions/upload-artifact@v7
+        with:
+          name: LiveContainer-Home-Fase1
+          path: LiveContainer-Home-Fase1.ipa
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
