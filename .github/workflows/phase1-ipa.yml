@@ -52,8 +52,12 @@ jobs:
             echo "Inspecting $part"
             plutil -extract CFBundleIdentifier raw "$part/Info.plist"
             codesign -dv "$part" 2>&1 | grep -E 'Signature=|TeamIdentifier=|not signed|Authority=' || true
-            if codesign -d --entitlements - "$part" 2>/dev/null > "$RUNNER_TEMP/claims.plist" && test -s "$RUNNER_TEMP/claims.plist"; then
-              python3 -c 'import sys,plistlib; d=plistlib.load(open(sys.argv[1],"rb")); print("Keychain groups:",len(d.get("keychain-access-groups",[])),"App Groups:",len(d.get("com.apple.security.application-groups",[])))' "$RUNNER_TEMP/claims.plist"
+            # Ask for XML explicitly. Current codesign otherwise prints a text description.
+            claims="$RUNNER_TEMP/claims.plist"
+            codesign -d --xml --entitlements - "$part" > "$claims"
+            if test -s "$claims"; then
+              plutil -convert xml1 "$claims"
+              python3 -c 'import sys,plistlib; d=plistlib.load(open(sys.argv[1],"rb")); print("Keychain groups:",len(d.get("keychain-access-groups",[])),"App Groups:",len(d.get("com.apple.security.application-groups",[])))' "$claims"
             fi
           done
           test ! -f "$app/embedded.mobileprovision"
