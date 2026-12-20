@@ -91,7 +91,7 @@ static NSString *metadataPath(NSString *home) {
     return [home stringByAppendingPathComponent:@"LCContainerInfo.plist"];
 }
 
-static BOOL writeReference(NSString *home, NSDictionary *entry, NSDictionary *metadata) {
+static BOOL LCWriteContainerReference(NSString *home, NSDictionary *entry, NSDictionary *metadata) {
     NSMutableDictionary *updated = [metadata mutableCopy];
     if (![updated[@"privacyContainerID"] isEqual:entry[@"containerID"]] && updated[@"keychainGroupId"]) {
         updated[@"legacyKeychainGroupId"] = updated[@"keychainGroupId"];
@@ -131,7 +131,7 @@ NSDictionary *LCPrivacyPrepare(NSString *home, NSString *folder) {
             profile = [store readProfile:entry[@"profileID"] owner:entry[@"containerID"]];
         }
         if (!profile || !LCVerifyOwner([entry[@"slot"] integerValue], entry[@"containerID"]) ||
-            !writeReference(home, entry, metadata) || !markInUse(entry, records, key, index)) return NO;
+            !LCWriteContainerReference(home, entry, metadata) || !markInUse(entry, records, key, index)) return NO;
         result = @{@"profile": profile, @"slot": entry[@"slot"], @"directory": key, @"home": home};
         return YES;
     });
