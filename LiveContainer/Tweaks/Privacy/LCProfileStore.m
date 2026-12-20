@@ -52,6 +52,11 @@ static BOOL validProfile(NSDictionary *profile, NSString *identifier, NSString *
                              @"network", @"keychain", @"modules"]) {
         if (![profile[key] isKindOfClass:NSDictionary.class]) return NO;
     }
+    // A malformed mandatory policy must never request shared storage.
+    for (NSString *key in @[@"lc.appGroups", @"lc.keychain"]) {
+        id flag = profile[@"modules"][key];
+        if (![flag isKindOfClass:NSNumber.class] || CFGetTypeID((__bridge CFTypeRef)flag) != CFBooleanGetTypeID()) return NO;
+    }
     // Ignore unsupported module flags at launch. They are retained for newer hosts.
     return YES;
 }

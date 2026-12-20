@@ -190,6 +190,20 @@ BOOL LCPrivacySaveSettings(NSURL *home, NSDictionary *settings) {
     });
 }
 
+NSDictionary *LCPrivacyProfileForContainer(NSURL *home) {
+    if (!home.isFileURL) return nil;
+    __block NSDictionary *result = nil;
+    BOOL ok = locked(^BOOL(NSString *root, NSMutableDictionary *records, NSString *index) {
+        NSString *key = directoryIdentity(home.path);
+        NSDictionary *entry = key ? records[key] : nil;
+        if (!entry) return NO;
+        LCProfileStore *store = [[LCProfileStore alloc] initWithDirectory:root];
+        result = [store readProfile:entry[@"profileID"] owner:entry[@"containerID"]];
+        return result != nil;
+    });
+    return ok ? result : nil;
+}
+
 BOOL LCPrivacySaveProfile(NSURL *home, NSDictionary *profile, NSInteger revision) {
     if (!home.isFileURL) return NO;
     return locked(^BOOL(NSString *root, NSMutableDictionary *records, NSString *index) {

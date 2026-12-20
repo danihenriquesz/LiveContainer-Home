@@ -13,7 +13,7 @@ NSString *LCGuestGroupRoot(void) { return groupRoot; }
 // Store a single App Groups root for the whole process. Extensions receive
 // a security-scoped bookmark to precisely this directory from the parent.
 static NSString *resolveGroupRoot(LCPrivacyContext *context) {
-    if ([context isEnabled:@"lc.appGroups"]) {
+    if (![context.profile[@"modules"][@"lc.appGroups"] isEqual:@NO]) {
         return LCEnsureDirectories(context.parentHome, @[@"LCAppGroup"]);
     }
     if (NSUserDefaults.lcAppGroupPath.length) {

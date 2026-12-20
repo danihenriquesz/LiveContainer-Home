@@ -286,15 +286,16 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     NSString *originalHome = NSHomeDirectory();
     setenv("LP_HOME_PATH", originalHome.fileSystemRepresentation, 1);
     setenv("LC_HOME_PATH", lcHomePath.fileSystemRepresentation, 1);
-    setenv("HOME", homePath.fileSystemRepresentation, 1);
-    setenv("CFFIXED_USER_HOME", homePath.fileSystemRepresentation, 1);
-    setenv("TMPDIR", [[homePath stringByAppendingPathComponent:@"tmp"] stringByAppendingString:@"/"].fileSystemRepresentation, 1);
+    if (setenv("HOME", homePath.fileSystemRepresentation, 1) ||
+        setenv("CFFIXED_USER_HOME", homePath.fileSystemRepresentation, 1) ||
+        setenv("TMPDIR", [[homePath stringByAppendingPathComponent:@"tmp"] stringByAppendingString:@"/"].fileSystemRepresentation, 1))
+        return @"Could not select the extension storage.";
     overwriteMainNSBundle(bundle);
     overwriteMainCFBundle();
     const char *executablePath = strdup(bundle.executablePath.fileSystemRepresentation);
     *_CFGetProcessPath() = executablePath;
     overwriteExecPath(executablePath);
-    NUDGuestHooksInit();
+    if (!NUDGuestHooksInit()) return @"Guest preference isolation is unavailable.";
     NSString *privacyError = LCPrivacyStart(privacy, YES);
     if (privacyError) return privacyError;
     NSURLSCGuestHooksInit();
@@ -567,7 +568,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         symlink(getenv("TMPDIR"), newTmpPath.UTF8String);
     }
 
+    if (!LCPrivacyComponent(appBundle.bundleIdentifier)) return @"Invalid app identifier.";
     if([guestAppInfo[@"doSymlinkInbox"] boolValue]) {
+        if (!isSideStore && !LCEnsureDirectories(newHomePath, @[@"Inbox"])) return @"Cannot prepare the guest Inbox.";
         NSString* inboxSymlinkPath = [NSString stringWithFormat:@"%s/%@-Inbox", getenv("TMPDIR"), [appBundle bundleIdentifier]];
         NSString* inboxPath = [newHomePath stringByAppendingPathComponent:@"Inbox"];
         
@@ -598,8 +601,9 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
 
     }
     
-    setenv("CFFIXED_USER_HOME", newHomePath.UTF8String, 1);
-    setenv("HOME", newHomePath.UTF8String, 1);
+    if (setenv("CFFIXED_USER_HOME", newHomePath.fileSystemRepresentation, 1) ||
+        setenv("HOME", newHomePath.fileSystemRepresentation, 1))
+        return @"Could not select the guest storage.";
     if (!isSideStore) {
         if (setenv("TMPDIR", [[newTmpPath stringByAppendingString:@"/"] fileSystemRepresentation], 1))
             return @"Could not select the guest temporary directory.";
@@ -639,7 +643,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
     
     // hook NSUserDefault before running libraries' initializers
-    NUDGuestHooksInit();
+    if (!NUDGuestHooksInit()) return @"Guest preference isolation is unavailable.";
     if(!isSideStore) {
         NSString *privacyError = LCPrivacyStart(privacy, NO);
         if (privacyError) return privacyError;

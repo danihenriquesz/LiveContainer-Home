@@ -51,7 +51,7 @@
     @try {
         NSString *name = [module.moduleIdentifier copy];
         if (![name isKindOfClass:NSString.class] || !name.length || name.length > 128 ||
-            [name hasPrefix:@"lc.core."]) return NO;
+            [name hasPrefix:@"lc."]) return NO;
         @synchronized (self) {
             if (_sealed || _registered[name]) return NO;
             _registered[name] = module;
@@ -69,6 +69,7 @@
         NSDictionary *flags = context.profile[@"modules"];
         if ([flags isKindOfClass:NSDictionary.class]) {
             for (NSString *name in flags) {
+                if ([name isEqual:@"lc.appGroups"] || [name isEqual:@"lc.keychain"]) continue;
                 if (!_registered[name]) results[name] = @"unknown";
             }
         }
