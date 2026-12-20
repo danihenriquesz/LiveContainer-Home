@@ -21,3 +21,5 @@ jobs:
           python3 HomeTests/Privacy/regression.py --baseline
       - name: Check this branch
         run: bash HomeTests/run.sh
+      - name: Clean Release build for a physical iOS destination
+        run: bash HomeBuild/privacy-check.sh
