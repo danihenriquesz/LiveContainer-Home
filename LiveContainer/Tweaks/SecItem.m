@@ -8,6 +8,7 @@
 #import <Security/Security.h>
 #import "Privacy/LCKeychainGroupRegistry.h"
 #ifndef LC_PRIVACY_TESTING
+#import <LocalAuthentication/LocalAuthentication.h>
 #import "../../litehook/src/litehook.h"
 #endif
 
@@ -110,11 +111,13 @@ BOOL SecItemGuestHooksInit(NSInteger slot, NSString *owner, BOOL allowed) {
     if (!LCVerifyOwner(slot, owner)) return NO;
     NSString *group = LCGroupName(slot);
     if (!group) return NO;
+    LAContext *context = [LAContext new];
+    context.interactionNotAllowed = YES;
     NSDictionary *probe = @{
         (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
         (__bridge id)kSecAttrService: @"com.kdt.livecontainer.privacy.probe",
         (__bridge id)kSecAttrAccessGroup: group,
-        (__bridge id)kSecUseAuthenticationUI: (__bridge id)kSecUseAuthenticationUIFail
+        (__bridge id)kSecUseAuthenticationContext: context
     };
     OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)probe, NULL);
     if (status != errSecSuccess && status != errSecItemNotFound) return NO;

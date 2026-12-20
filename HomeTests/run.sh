@@ -8,6 +8,12 @@ swiftc -swift-version 5 -O -warnings-as-errors LiveContainerSwiftUI/Views/AppLis
 "$work/home-tests"
 cc -std=gnu11 -Wall -Wextra -Werror HomeTests/model.c -o "$work/model-tests"
 "$work/model-tests"
-find LiveContainerSwiftUI -type f -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse -target arm64-apple-ios15.0
+(
+    if [[ $(uname -s) == Darwin ]]; then
+        SDKROOT=$(xcrun --sdk iphoneos --show-sdk-path)
+        export SDKROOT
+    fi
+    find LiveContainerSwiftUI -type f -name '*.swift' -print0 | xargs -0 swiftc -frontend -parse -target arm64-apple-ios15.0
+)
 python3 HomeTests/check.py
 bash HomeTests/Privacy/run.sh

@@ -7,6 +7,13 @@
 #include "../LCMachOUtils.h"
 #include <dlfcn.h>
 
+@interface NSFileManager (LiveContainerHooks)
+- (nullable NSURL *)hook_containerURLForSecurityApplicationGroupIdentifier:(NSString *)groupIdentifier;
+- (bool)hook_createDirectoryAtPath:(NSString *)path withIntermediateDirectories:(BOOL)createIntermediates
+                        attributes:(NSDictionary<NSFileAttributeKey,id> *)attributes
+                             error:(NSError *__autoreleasing _Nullable *)error;
+@end
+
 static void *webKitHeader;
 BOOL NSFMGuestHooksInit(BOOL extension) {
     SEL original = @selector(containerURLForSecurityApplicationGroupIdentifier:);

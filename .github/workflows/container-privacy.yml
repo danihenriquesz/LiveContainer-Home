@@ -23,3 +23,8 @@ jobs:
         run: bash HomeTests/run.sh
       - name: Clean Release build for a physical iOS destination
         run: bash HomeBuild/privacy-check.sh
+      - name: Compare with a clean Release build of Home 1.1.2
+        if: contains(github.event.head_commit.message, '[compare 1.1.2]')
+        run: |
+          git -C "$RUNNER_TEMP/reference" submodule update --init --recursive
+          bash HomeBuild/privacy-check.sh "$RUNNER_TEMP/reference"

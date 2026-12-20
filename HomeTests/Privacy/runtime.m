@@ -3,6 +3,7 @@
 // No keychain item, device, entitlement or injected framework is required.
 #import <Foundation/Foundation.h>
 #import <Security/Security.h>
+#import <LocalAuthentication/LocalAuthentication.h>
 #import "../../LiveContainer/LCSharedUtils.h"
 #import "../../LiveContainer/Tweaks/Privacy/LCDeviceProfileManager.h"
 #import "../../LiveContainer/Tweaks/Privacy/LCFileIsolation.h"
@@ -39,6 +40,8 @@ static OSStatus fakeLookup(CFDictionaryRef ref, CFTypeRef *value) {
         if (value) *value = CFBridgingRetain(bytes);
         return errSecSuccess;
     }
+    LAContext *context = query[ATTR(kSecUseAuthenticationContext)];
+    assert(context.interactionNotAllowed);
     if ([group isEqual:LCGroupName(1)]) return errSecMissingEntitlement;
     return [populated containsObject:group] ? errSecSuccess : errSecItemNotFound;
 }

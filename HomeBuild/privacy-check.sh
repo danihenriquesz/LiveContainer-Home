@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verify the app and embedded targets without a signing account or device.
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "${1:-$(dirname "$0")/..}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode_26.3.app ]]; then
@@ -27,6 +27,6 @@ for executable in LiveContainer Frameworks/LiveContainerShared.framework/LiveCon
     PlugIns/LiveProcess.appex/LiveProcess PlugIns/LaunchAppExtension.appex/LaunchAppExtension \
     PlugIns/ShareExtension.appex/ShareExtension; do
     test -s "$app/$executable"
-    xcrun lipo -verify_arch arm64 "$app/$executable"
+    xcrun lipo "$app/$executable" -verify_arch arm64
     echo "OK: $executable (arm64)"
 done

@@ -4,6 +4,7 @@
 #import "LCProfileStore.h"
 #import "../../LCSharedUtils.h"
 #import <Security/Security.h>
+#import <LocalAuthentication/LocalAuthentication.h>
 
 NSString *LCGroupName(NSInteger slot) {
     NSString *team = LCSharedUtils.teamIdentifier;
@@ -25,9 +26,12 @@ static NSDictionary *scopedClass(id cls, NSString *group) {
 
 static LCSlotState stateOfGroup(NSString *group) {
     if (!group) return LCSlotUnavailable;
+    // A background ownership check must not prompt for authentication.
+    LAContext *context = [LAContext new];
+    context.interactionNotAllowed = YES;
     for (id cls in itemClasses()) {
         NSMutableDictionary *q = [scopedClass(cls, group) mutableCopy];
-        q[(__bridge id)kSecUseAuthenticationUI] = (__bridge id)kSecUseAuthenticationUIFail;
+        q[(__bridge id)kSecUseAuthenticationContext] = context;
         OSStatus result = SecItemCopyMatching((__bridge CFDictionaryRef)q, NULL);
         if (result == errSecSuccess) return LCSlotOccupied;
         if (result != errSecItemNotFound) return LCSlotUnavailable;
