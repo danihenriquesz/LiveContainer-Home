@@ -1,0 +1,76 @@
+import XCTest
+
+@MainActor
+final class LauncherTests: XCTestCase {
+    let app = XCUIApplication()
+    var folder: XCUIElement { app.buttons["home.folder"].firstMatch }
+    func tile(_ i: Int) -> XCUIElement { app.buttons["tile\(i)"].firstMatch }
+    func start(_ args: [String] = []) {
+        app.launchArguments = args
+        app.launch()
+        XCTAssertTrue(folder.waitForExistence(timeout: 12))
+    }
+    func picture(_ name: String) {
+        let frame = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        frame.name = name
+        frame.lifetime = .keepAlways
+        add(frame)
+    }
+    func offPanel() {
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.49, dy: 0.085)).tap()
+    }
+
+    func testRenameAndReturn() {
+        start()
+        let original = tile(2).frame
+        picture("Grid")
+        folder.tap()
+        let title = app.buttons["home.folder.title"].firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let initial = tile(0).frame
+        picture("Open")
+        title.tap()
+        let input = app.textFields["home.folder.nameField"].firstMatch
+        XCTAssertTrue(input.waitForExistence(timeout: 4))
+        input.typeText(" Pro")
+        picture("Keyboard")
+        XCTAssertEqual(tile(0).frame.minY, initial.minY, accuracy: 2)
+        input.typeText("\n")
+        XCTAssertTrue(title.waitForExistence(timeout: 4))
+        XCTAssertTrue(title.label.contains("Pro"))
+        offPanel()
+        XCTAssertTrue(folder.waitForExistence(timeout: 4))
+        XCTAssertEqual(tile(2).frame.minX, original.minX, accuracy: 2)
+        XCTAssertEqual(tile(2).frame.minY, original.minY, accuracy: 2)
+        picture("Returned")
+    }
+
+    func testMoveWholeFolder() {
+        start()
+        let position = tile(3).frame
+        folder.press(forDuration: 0.65, thenDragTo: tile(3), withVelocity: .slow, thenHoldForDuration: 0.35)
+        picture("Moved")
+        XCTAssertEqual(folder.frame.midX, position.midX, accuracy: 2)
+        app.terminate()
+        start(["-restore"])
+        XCTAssertEqual(folder.frame.midX, position.midX, accuracy: 2)
+    }
+
+    func testGroupApps() {
+        start()
+        tile(2).press(forDuration: 0.65, thenDragTo: tile(3), withVelocity: .slow, thenHoldForDuration: 0.35)
+        picture("Grouped")
+        XCTAssertEqual(app.buttons.matching(identifier: "home.folder").count, 2)
+    }
+
+    func testFolderPages() {
+        start(["-many"])
+        folder.tap()
+        XCTAssertTrue(tile(0).waitForExistence(timeout: 4))
+        picture("Nine")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.78, dy: 0.50))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.18, dy: 0.50)))
+        picture("Page2")
+        XCTAssertTrue(tile(9).isHittable)
+    }
+}

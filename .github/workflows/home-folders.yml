@@ -13,6 +13,25 @@ jobs:
         with:
           persist-credentials: false
       - run: bash HomeTests/run.sh
+  simulator:
+    runs-on: macos-26-intel
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Exercise drag, rename, pagination and keyboard on iOS
+        run: |
+          if [ -d /Applications/Xcode_26.3.app ]; then
+            export DEVELOPER_DIR=/Applications/Xcode_26.3.app/Contents/Developer
+          fi
+          bash HomeTests/Simulator/run.sh
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: SimulatorChecks
+          path: SimulatorChecks/
+          retention-days: 2
   verify:
     runs-on: macos-26-intel
     timeout-minutes: 25

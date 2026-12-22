@@ -261,3 +261,81 @@ precondition(hosts.discard("second") == nil)
 precondition(hosts.connectMain("new", connected: ["new"]))
 precondition(hosts.discard("main") == nil && hosts.main == "new")
 print("OK: scene reconnection, duplicate launch, independent windows, stale discard")
+
+// Move entire folders, insert apps into gaps and move members across pages.
+let allIDs = (0..<48).map { "local/test-\($0)" }
+func homeBoard(_ state: LCHomeSavedLayout, showDock: Bool = true) -> LCHomeContent<String> {
+    LCHomeContent(allIDs, layout: state, query: "", searching: false, showDock: showDock,
+                  visibleID: { $0 }, matches: { _, _ in true })
+}
+var manual = LCHomePlacement(visible: Set(allIDs), savedFolders: "[]", savedPins: "[]")
+manual.group(allIDs[1], onto: allIDs[0], defaultName: "Games")
+manual.group(allIDs[3], onto: allIDs[2], defaultName: "Travel")
+let folderA = manual.folders[0].id, folderB = manual.folders[1].id
+func move(_ id: String, _ target: String?, _ zone: LCHomeZone, _ edge: LCHomeEdge) {
+    manual.move(id, to: zone, near: target, edge: edge, roots: homeBoard(manual.saved).roots)
+}
+precondition(LCHomeDrop.resolve(source: folderA, from: .grid, onto: folderB, in: .grid, fraction: 0.5) == .move(.grid, folderB, .at))
+precondition(LCHomeDrop.resolve(source: allIDs[5], from: .grid, onto: folderB, in: .grid, fraction: 0.25) == .group(folderB))
+precondition(LCHomeDrop.resolve(source: allIDs[4], from: .grid, onto: allIDs[5], in: .grid, fraction: 0.09) == .move(.grid, allIDs[5], .before))
+precondition(LCHomeDrop.resolve(source: allIDs[4], from: .grid, onto: allIDs[5], in: .grid, fraction: 0.88) == .move(.grid, allIDs[5], .after))
+precondition(LCHomeDrop.resolve(source: allIDs[1], from: .folder(folderA), onto: allIDs[2], in: .folder(folderB), fraction: 0.5) == nil)
+precondition(LCHomeDrop.resolve(source: folderA, from: .grid, onto: folderA, in: .grid, fraction: 0.5) == nil)
+move(folderA, folderB, .grid, .at)
+precondition(homeBoard(manual.saved).grid.prefix(2).map(\.id) == [folderB, folderA])
+move(allIDs[40], folderA, .grid, .before)
+precondition(homeBoard(manual.saved).grid.prefix(3).map(\.id) == [folderB, allIDs[40], folderA])
+move(folderA, allIDs[25], .grid, .after)
+let currentOrder = homeBoard(manual.saved).roots
+precondition(currentOrder[currentOrder.firstIndex(of: allIDs[25])! + 1] == folderA)
+for id in allIDs[6..<16] { manual.group(id, onto: folderA, defaultName: "Unused") }
+let beforeTitle = homeBoard(manual.saved).roots
+move(allIDs[0], allIDs[15], .folder(folderA), .after)
+precondition(manual.folders.first?.members.last == allIDs[0])
+precondition(manual.folders.first?.members.first == allIDs[1])
+precondition(homeBoard(manual.saved).roots == beforeTitle)
+for i in 0..<40 {
+    manual.rename(folderA, to: " New name \(i)   ")
+    let decoded = LCHomeSavedLayout(folders: manual.encoded, pins: LCHomeDock.encode(manual.pins),
+                                   order: String(decoding: try JSONEncoder().encode(manual.order), as: UTF8.self))
+    precondition(homeBoard(decoded).roots == beforeTitle)
+    precondition(homeBoard(decoded).placement == manual)
+}
+move(folderB, nil, .dock, .after)
+move(folderA, folderB, .dock, .before)
+precondition(homeBoard(manual.saved).dock.map(\.id) == [folderA, folderB])
+move(folderB, folderA, .dock, .before)
+precondition(manual.pins == [folderB, folderA])
+for id in allIDs[16..<19] { move(id, nil, .dock, .after) }
+precondition(manual.pins == [folderB, folderA, allIDs[16], allIDs[17]])
+move(folderB, allIDs[40], .grid, .after)
+precondition(!manual.pins.contains(folderB))
+precondition(homeBoard(manual.saved, showDock: false).grid.map(\.id) == manual.order)
+manual.dissolve(folderB)
+let gridAfter = homeBoard(manual.saved).grid.map(\.id)
+precondition(!gridAfter.contains(folderB) && gridAfter.contains(allIDs[2]) && gridAfter.contains(allIDs[3]))
+let recovered = LCHomePlacement(visible: Set(allIDs), savedFolders: manual.encoded,
+                                savedPins: "[]", savedOrder: #"["local/test-4", "missing", "local/test-4", "local/test-7"]"#)
+precondition(recovered.order == [allIDs[4]])
+print("OK: move folders and apps between pages and Dock, restore, rename, edge hit tests and invalid saved order")
+
+for size in [CGSize(width: 320, height: 528), CGSize(width: 375, height: 627),
+             CGSize(width: 390, height: 763), CGSize(width: 430, height: 839),
+             CGSize(width: 768, height: 981), CGSize(width: 700, height: 343),
+             CGSize(width: 568, height: 300)] {
+    let m = LCHomeFolderMetrics(size: size)
+    precondition(m.width <= size.width && m.top + m.height <= size.height)
+    precondition(m.titleY - m.titleHeight / 2 >= 0 && m.titleY + m.titleHeight / 2 < m.top)
+    precondition(m.verticalPadding + CGFloat(m.rows - 1) * m.rowHeight + m.side + 20 < m.height)
+    if size.height > size.width { precondition(m.capacity == 9) }
+    for n in [2, 3, 9, 10, 13, 27, 45] {
+        let list = Array(allIDs.prefix(n))
+        let displayed = (0..<m.pages(for: n)).flatMap { m.slice(list, page: $0) }
+        precondition(displayed == list)
+    }
+}
+let small = LCHomeLayout(width: 351, height: 345, large: false, names: true)
+let largeScreen = LCHomeLayout(width: 351, height: 632, large: false, names: true)
+let rotatedPage = small.pageKeepingFirstItem(1, previousCapacity: largeScreen.capacity, count: allIDs.count)
+precondition(small.slice(allIDs, page: rotatedPage).contains(allIDs[largeScreen.capacity]))
+print("OK: fixed folder frames from 2 to 45 icons, three columns, paged order and rotation anchoring")
