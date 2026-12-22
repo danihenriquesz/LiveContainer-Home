@@ -23,6 +23,20 @@ struct MultitaskAppInfo {
 @objc class MultitaskWindowManager: NSObject {
     @Environment(\.openWindow) static var openWindow
     static var appDict: [String: MultitaskAppInfo] = [:]
+    // A disconnected SwiftUI scene may be recreated while its request lives.
+    static var controllers: [String: AppSceneViewController] = [:]
+
+    static func discard(_ container: String) {
+        appDict.removeValue(forKey: container)
+        controllers[container]?.terminate()
+    }
+
+    static func ended(_ controller: AppSceneViewController, container: String) {
+        guard controllers[container] === controller else { return }
+        controllers.removeValue(forKey: container)
+        appDict.removeValue(forKey: container)
+        SceneDelegate.sessions.ended(container)
+    }
     
     @objc class func openAppWindow(displayName: String, dataUUID: String, bundleId: String, pidCallback: ((NSNumber, Error?) -> Void)?) {
         DataManager.shared.model.enableMultipleWindow = true
@@ -58,7 +72,10 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
             self.onExit = onExit
         }
         
-        func appSceneVCAppDidExit(_: AppSceneViewController!) {
+        func appSceneVCAppDidExit(_ vc: AppSceneViewController!) {
+            if let vc, let container = vc.dataUUID {
+                MultitaskWindowManager.ended(vc, container: container)
+            }
             onExit()
         }
         
@@ -106,15 +123,22 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     }
     
     func makeUIViewController(context: Context) -> UIViewController {
-        return AppSceneViewController(bundleId: bundleId, dataUUID: dataUUID, delegate: context.coordinator)
-    }
-    
-    func updateUIViewController(_ vc: UIViewController, context _: Context) {
-        if let vc = vc as? AppSceneViewController {
-            if !show {
-                vc.terminate()
-            }
+        if let existing = MultitaskWindowManager.controllers[dataUUID] {
+            existing.delegate = context.coordinator
+            if existing.pid > 0 { context.coordinator.appSceneVC(existing, didInitializeWithError: nil) }
+            return existing
         }
+        guard let controller = AppSceneViewController(bundleId: bundleId, dataUUID: dataUUID, delegate: context.coordinator) else {
+            MultitaskWindowManager.appDict.removeValue(forKey: dataUUID)
+            DispatchQueue.main.async { show = false }
+            return UIViewController()
+        }
+        MultitaskWindowManager.controllers[dataUUID] = controller
+        return controller
+    }
+
+    func updateUIViewController(_ vc: UIViewController, context: Context) {
+        (vc as? AppSceneViewController)?.delegate = context.coordinator
     }
 }
 
@@ -130,7 +154,6 @@ struct MultitaskAppWindow: View {
     @Environment(\.openWindow) var openWindow
     @AppStorage("LCMultitaskMode", store: LCUtils.appGroupUserDefault) var multitaskMode: MultitaskMode = .virtualWindow
     @AppStorage("LCSkipTerminatedScreen", store: LCUtils.appGroupUserDefault) var skipTerminatedScreen = false
-    let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     init(id: String) {
         guard let appInfo = MultitaskWindowManager.appDict[id] else {
             return
@@ -159,12 +182,12 @@ struct MultitaskAppWindow: View {
             }
             .ignoresSafeArea(.all, edges: .all)
             .navigationTitle(Text("\(appInfo.displayName) - \(String(pid))"))
-            .onReceive(pub) { out in
-                if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
-                    show = false
+            .onAppear {
+                if let scene = sceneDelegate.ownerScene ?? sceneDelegate.window?.windowScene {
+                    SceneDelegate.sessions.connectGuest(appInfo.dataUUID, to: scene.session.persistentIdentifier)
                 }
             }
-            
+
         } else if skipTerminatedScreen && isVirtualWindowMode, appInfo != nil {
             Color.clear
                 .ignoresSafeArea(.all, edges: .all)
@@ -223,7 +246,7 @@ struct MultitaskAppWindow: View {
         if isManual {
             didRequestManualClose = true
         }
-        guard let session = sceneDelegate.window?.windowScene?.session else { return }
+        guard let session = (sceneDelegate.ownerScene ?? sceneDelegate.window?.windowScene)?.session else { return }
         UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { error in
             print(error)
         }

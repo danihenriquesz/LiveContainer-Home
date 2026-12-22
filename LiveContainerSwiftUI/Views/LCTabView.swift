@@ -15,11 +15,10 @@ struct LCTabView: View {
     
     @EnvironmentObject var sharedModel : SharedModel
     @EnvironmentObject var sceneDelegate: SceneDelegate
-    @State var shouldToggleMainWindowOpen = false
+    @State private var closingDuplicate = false
     @Environment(\.scenePhase) var scenePhase
     @StateObject var downloadHelper = DownloadHelper()
 
-    let pub = NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)
     
     var body: some View {
         TabView(selection: $sharedModel.selectedTab) {
@@ -95,19 +94,15 @@ struct LCTabView: View {
             }
         }
         .task {
-            closeDuplicatedWindow()
+            connectMainWindow()
             checkLastLaunchError()
             checkTeamId()
             checkAndSaveBundleId()
             checkGetTaskAllow()
             checkPrivateContainerBookmark()
         }
-        .onReceive(pub) { out in
-            if let scene1 = sceneDelegate.window?.windowScene, let scene2 = out.object as? UIWindowScene, scene1 == scene2 {
-                if shouldToggleMainWindowOpen {
-                    DataManager.shared.model.mainWindowOpened = false
-                }
-            }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active { connectMainWindow() }
         }
         .onOpenURL { url in
             dispatchURL(url: url)
@@ -145,17 +140,25 @@ struct LCTabView: View {
         sharedModel.deepLink = url
     }
     
-    func closeDuplicatedWindow() {
-        if let session = sceneDelegate.window?.windowScene?.session, DataManager.shared.model.mainWindowOpened {
-            UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { e in
-                print(e)
+    private func connectMainWindow() {
+        guard let scene = sceneDelegate.ownerScene ?? sceneDelegate.window?.windowScene,
+              scene.activationState != .unattached else { return }
+        let connected = Set(UIApplication.shared.connectedScenes.map { $0.session.persistentIdentifier })
+        guard SceneDelegate.sessions.connectMain(scene.session.persistentIdentifier, connected: connected) else {
+            guard !closingDuplicate, UIApplication.shared.supportsMultipleScenes else { return }
+            closingDuplicate = true
+            UIApplication.shared.requestSceneSessionDestruction(scene.session, options: nil) { error in
+                closingDuplicate = false
+                print(error)
             }
-        } else {
-            shouldToggleMainWindowOpen = true
+            return
         }
         DataManager.shared.model.mainWindowOpened = true
+        if #available(iOS 16.0, *) {
+            MultitaskDockManager.connectLauncher(scene)
+        }
     }
-    
+
     func checkLastLaunchError() {
         var errorStr = UserDefaults.standard.string(forKey: "error")
         

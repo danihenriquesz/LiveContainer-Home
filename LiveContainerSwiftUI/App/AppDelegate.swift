@@ -40,6 +40,16 @@ import Intents
         return configuration
     }
     
+    func application(_ application: UIApplication, didDiscardSceneSessions sessions: Set<UISceneSession>) {
+        for session in sessions {
+            let id = session.persistentIdentifier
+            if SceneDelegate.sessions.main == id { DataManager.shared.model.mainWindowOpened = false }
+            if let container = SceneDelegate.sessions.discard(id), #available(iOS 16.1, *) {
+                MultitaskWindowManager.discard(container)
+            }
+        }
+    }
+
     func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
         switch intent {
         case is ViewAppIntent: return ViewAppIntentHandler()
@@ -50,10 +60,17 @@ import Intents
 }
 
 class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make SceneDelegate conform ObservableObject
+    static var sessions = LCHostSessions()
+    weak var ownerScene: UIWindowScene?
     var window: UIWindow?
 
+    func sceneDidBecomeActive(_ scene: UIScene) {
+        if let keyWindow = ownerScene?.keyWindow { window = keyWindow }
+    }
+
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        self.window = (scene as? UIWindowScene)?.keyWindow
+        ownerScene = scene as? UIWindowScene
+        window = ownerScene?.keyWindow
     }
     
 }
@@ -71,7 +88,9 @@ class SceneDelegate: NSObject, UIWindowSceneDelegate, ObservableObject { // Make
         if newOptions == nil {
             newOptions = UIScene.ActivationRequestOptions()
         }
-        newOptions!._setRequestFullscreen(UIScreen.main.bounds == self.keyWindow!.bounds)
+        if let window = self.keyWindow {
+            newOptions?._setRequestFullscreen(window.screen.bounds == window.bounds)
+        }
         self.hook_requestSceneSessionActivation(sceneSession, userActivity: userActivity, options: newOptions, errorHandler: errorHandler)
     }
     

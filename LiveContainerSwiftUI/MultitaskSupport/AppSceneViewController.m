@@ -5,6 +5,7 @@
 //  Created by s s on 2025/5/17.
 //
 #import "AppSceneViewController.h"
+#import "LCGuestSession.h"
 #import "DecoratedAppSceneViewController.h"
 #import "LiveContainerSwiftUI-Swift.h"
 #import "../../LiveContainerSwiftUI/Utilities/LCUtils.h"
@@ -23,10 +24,10 @@
 @end
 
 @interface AppSceneViewController()
-@property(nonatomic) UIWindowScene *hostScene;
+@property(nonatomic, weak) UIWindowScene *hostScene;
 @property(nonatomic) NSString *sceneID;
 @property(nonatomic) NSExtension* extension;
-@property(nonatomic) bool isAppTerminationCleanUpCalled;
+@property(nonatomic) LCGuestSession guest;
 @end
 
 @implementation AppSceneViewController
@@ -38,7 +39,6 @@
     self.dataUUID = dataUUID;
     self.bundleId = bundleId;
     self.scaleRatio = 1.0;
-    self.isAppTerminationCleanUpCalled = false;
     self.isNativeWindow = [NSUserDefaults.lcSharedDefaults integerForKey:@"LCMultitaskMode" ] == 1;
     
     static dispatch_once_t onceToken;
@@ -94,28 +94,46 @@
     
     __weak typeof(self) weakSelf = self;
     [_extension setRequestCancellationBlock:^(NSUUID *uuid, NSError *error) {
-        [weakSelf appTerminationCleanUp];
-        [weakSelf.delegate appSceneVC:weakSelf didInitializeWithError:error];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf finishRequest:uuid error:error];
+        });
     }];
     [_extension setRequestInterruptionBlock:^(NSUUID *uuid) {
-        [weakSelf appTerminationCleanUp];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf finishRequest:uuid error:nil];
+        });
     }];
     [_extension beginExtensionRequestWithInputItems:@[item] completion:^(NSUUID *identifier) {
-        if(identifier) {
-            [MultitaskManager registerMultitaskContainerWithContainer:self.dataUUID];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!identifier) {
+                [self finishRequest:nil error:nil];
+                return;
+            }
+            if (!LCGuestStart(&self->_guest)) return;
             self.identifier = identifier;
-            self.pid = [self.extension pidForRequestIdentifier:self.identifier];
-            [delegate appSceneVC:self didInitializeWithError:nil];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self setUpAppPresenter];
-            });
-        } else {
-            NSError* error = [NSError errorWithDomain:@"LiveProcess" code:2 userInfo:@{NSLocalizedDescriptionKey: @"Failed to start app. Child process has unexpectedly crashed"}];
-            [delegate appSceneVC:self didInitializeWithError:error];
-        }
+            [MultitaskManager registerMultitaskContainerWithContainer:self.dataUUID];
+            self.pid = [self.extension pidForRequestIdentifier:identifier];
+            if (self.guest.phase == LCGuestClosing) {
+                [self sendCloseRequest];
+                return;
+            }
+            [self.delegate appSceneVC:self didInitializeWithError:nil];
+            if (self.guest.phase == LCGuestLive) [self setUpAppPresenter];
+        });
     }];
-    
+
     return self;
+}
+
+// Callbacks can arrive on different queues and in either order. Only the
+// matching request may unregister this container or tear down its presenter.
+- (void)finishRequest:(NSUUID *)uuid error:(NSError *)error {
+    if (_guest.phase == LCGuestFinished || (uuid && _identifier && ![_identifier isEqual:uuid])) return;
+    if (_guest.phase == LCGuestStarting && !error) {
+        error = [NSError errorWithDomain:@"LiveProcess" code:2 userInfo:@{NSLocalizedDescriptionKey: @"Failed to start app. Child process has unexpectedly crashed"}];
+    }
+    if (error && _guest.phase != LCGuestClosing) [self.delegate appSceneVC:self didInitializeWithError:error];
+    [self appTerminationCleanUp];
 }
 
 - (void)setUpAppPresenter {
@@ -193,12 +211,11 @@
         [self.delegate appSceneVCWillActivateScene:self];
         [self addChildViewController:self.hostingController.sceneViewController];
         
-        // For new API, let FBSSceneObserver send host scene events instead of NSExtensionContext
+        // Keep the extension's background/foreground pair as in stable 3.8.
+        // Scene focus is delivered separately, so avoid duplicate active/resign events.
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
         [center removeObserver:self.extension name:UIApplicationDidBecomeActiveNotification object:UIApp];
         [center removeObserver:self.extension name:UIApplicationWillResignActiveNotification object:UIApp];
-        [center removeObserver:self.extension name:UIApplicationDidEnterBackgroundNotification object:UIApp];
-        [center removeObserver:self.extension name:UIApplicationWillEnterForegroundNotification object:UIApp];
     } else {
         self.sceneID = [NSString stringWithFormat:@"sceneID:%@-%@", @"LiveProcess", self.dataUUID];
         FBSMutableSceneDefinition *definition = [PrivClass(FBSMutableSceneDefinition) definition];
@@ -228,30 +245,30 @@
         [self openURLScheme:launchUrl];
     }
     
-    __weak typeof(self) weakSelf = self;
-    [self.extension setRequestInterruptionBlock:^(NSUUID *uuid) {
-        [weakSelf appTerminationCleanUp];
-    }];
+    if (self.usesHostingControllerAPI) {
+        [self.hostingController.sceneViewController didMoveToParentViewController:self];
+    }
     self.contentView.layer.anchorPoint = CGPointMake(0, 0);
     self.contentView.layer.position = CGPointMake(0, 0);
     
-    [self.view.window.windowScene _registerSettingsDiffActionArray:@[self] forKey:self.sceneID];
+    [self bindHostScene:self.view.window.windowScene];
 }
 
 - (void)terminate {
-    if(self.isAppRunning) {
-        [self.extension _kill:SIGTERM];
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            [self.extension _kill:SIGKILL];
-        });
-    }
+    if (LCGuestRequestClose(&_guest)) [self sendCloseRequest];
+}
+
+- (void)sendCloseRequest {
+    [self.extension _kill:SIGTERM];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        if (self.guest.phase == LCGuestClosing) [self.extension _kill:SIGKILL];
+    });
 }
 
 - (void)_performActionsForUIScene:(UIScene *)scene withUpdatedFBSScene:(id)fbsScene settingsDiff:(FBSSceneSettingsDiff *)diff fromSettings:(UIApplicationSceneSettings *)settings transitionContext:(id)context lifecycleActionType:(uint32_t)actionType {
-    if(!self.isAppRunning) {
-        [self appTerminationCleanUp];
-    }
-    if(!diff) return;
+    // A settings diff is not a process-exit event. A PID lookup during resume
+    // can fail even with a live request. Wait for the extension's callbacks.
+    if (_guest.phase != LCGuestLive || scene != self.hostScene || !diff) return;
     
     UIMutableApplicationSceneSettings *baseSettings = [diff settingsByApplyingToMutableCopyOfSettings:settings];
     UIApplicationSceneTransitionContext *newContext = [context copy];
@@ -299,6 +316,7 @@
     }
 }
 - (void)updateSettingsWithBlock:(void(^)(UIMutableApplicationSceneSettings *settings))updateSettingsBlock {
+    if (_guest.phase == LCGuestFinished) return;
     if(_shouldIgnoreSceneUpdates) {
         // Ignore all updates when in PiP mode
         return;
@@ -335,33 +353,39 @@
 }
 
 - (BOOL)isAppRunning {
-    return _pid > 0 && getpgid(_pid) > 0;
+    return _guest.phase != LCGuestFinished;
 }
 
 - (void)appTerminationCleanUp {
-    if(_isAppTerminationCleanUpCalled) {
+    if (!NSThread.isMainThread) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self appTerminationCleanUp]; });
         return;
     }
-    _isAppTerminationCleanUpCalled = true;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if(self.sceneID) {
-            [[PrivClass(FBSceneManager) sharedInstance] destroyScene:self.sceneID withTransitionContext:nil];
+    bool unregister;
+    if (!LCGuestFinish(&_guest, &unregister)) return;
+    [self bindHostScene:nil];
+    if (self.sceneID) {
+        [[PrivClass(FBSceneManager) sharedInstance] destroyScene:self.sceneID withTransitionContext:nil];
+    }
+    if (self.usesHostingControllerAPI) {
+        if (@available(iOS 17.0, *)) {
+            UIViewController *child = self.hostingController.sceneViewController;
+            [child willMoveToParentViewController:nil];
+            [child.view removeFromSuperview];
+            [child removeFromParentViewController];
+            [self.hostingController invalidate];
+            self.hostingController = nil;
         }
-        if(self.usesHostingControllerAPI) {
-            if(@available(iOS 17.0, *)) {
-                [self.hostingController invalidate];
-                [self.hostingController.sceneViewController removeFromParentViewController];
-                self.hostingController = nil;
-            }
-        } else if(self.presenter){
-            [self.presenter deactivate];
-            [self.presenter invalidate];
-        }
-        self.presenter = nil;
-        
-        [self.delegate appSceneVCAppDidExit:self];
-        [MultitaskManager unregisterMultitaskContainerWithContainer:self.dataUUID];
-    });
+    } else if (self.presenter) {
+        [self.presenter deactivate];
+        [self.presenter invalidate];
+    }
+    [self.contentView removeFromSuperview];
+    self.contentView = nil;
+    self.presenter = nil;
+    if (unregister) [MultitaskManager unregisterMultitaskContainerWithContainer:self.dataUUID];
+    [self.delegate appSceneVCAppDidExit:self];
+    self.delegate = nil;
 }
 
 - (void)setBackgroundNotificationEnabled:(bool)enabled {
@@ -388,12 +412,16 @@
 
 - (void)viewDidMoveToWindow:(UIWindow *)newWindow shouldAppearOrDisappear:(BOOL)appear {
     [super viewDidMoveToWindow:newWindow shouldAppearOrDisappear:appear];
-    if(!newWindow) {
-        if(self.sceneID) {
-            [self.view.window.windowScene _unregisterSettingsDiffActionArrayForKey:self.sceneID];
-        }
-        self.delegate = nil;
-    }
+    // UIKit can detach a view transiently when the host resumes or changes
+    // windows. Keep the delegate and re-register on the actual new scene.
+    [self bindHostScene:newWindow.windowScene];
+}
+
+- (void)bindHostScene:(UIWindowScene *)scene {
+    if (!self.sceneID || scene == self.hostScene) return;
+    [self.hostScene _unregisterSettingsDiffActionArrayForKey:self.sceneID];
+    self.hostScene = _guest.phase == LCGuestLive ? scene : nil;
+    [self.hostScene _registerSettingsDiffActionArray:@[self] forKey:self.sceneID];
 }
 
 - (void)openURLScheme:(NSString *)urlString {
@@ -420,4 +448,3 @@
 }
 
 @end
- 

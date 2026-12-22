@@ -284,13 +284,12 @@ class LCAppModel: ObservableObject, Hashable {
             if await bringExistingMultitaskWindowIfNeeded(dataUUID: currentDataFolder, urlScheme: urlStr) {
                 return
             }
+            // An unattached host is not permission to start a second copy.
+            if await MainActor.run(body: { MultitaskManager.isUsing(container: currentDataFolder) }) {
+                throw "lc.container.inUse".loc
+            }
             
         }
-        
-        // this is rerouted to bringing app to front, so not needed here?
-//        if(MultitaskManager.isUsing(container: uiSelectedContainer!.folderName)) {
-//            throw "lc.container.inUse".loc + "\n MultiTask"
-//        }
         
         // if the selected container is in use (either other lc or multitask), open the host lc associated with it
         if

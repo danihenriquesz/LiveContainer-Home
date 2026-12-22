@@ -240,3 +240,24 @@ for offset in 0..<32 {
     }
 }
 print("OK: 3840 folder operations, Dock, search, restore, rename, ungroup, hidden and duplicate apps")
+
+var hosts = LCHostSessions()
+precondition(hosts.connectMain("main", connected: ["main"]))
+precondition(hosts.connectMain("main", connected: ["main", "guest"]))
+precondition(!hosts.connectMain("duplicate", connected: ["main", "duplicate"]))
+hosts.connectGuest("A", to: "guest")
+hosts.connectGuest("B", to: "second")
+for _ in 0..<100 {
+    precondition(hosts.connectMain("main", connected: []))
+    hosts.connectGuest("A", to: "guest")
+}
+precondition(hosts.discard("duplicate") == nil && hosts.main == "main")
+hosts.connectGuest("A", to: "reconnected")
+precondition(hosts.discard("guest") == nil)
+precondition(hosts.discard("reconnected") == "A")
+precondition(hosts.discard("reconnected") == nil)
+hosts.ended("B")
+precondition(hosts.discard("second") == nil)
+precondition(hosts.connectMain("new", connected: ["new"]))
+precondition(hosts.discard("main") == nil && hosts.main == "new")
+print("OK: scene reconnection, duplicate launch, independent windows, stale discard")
