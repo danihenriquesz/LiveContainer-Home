@@ -12,7 +12,7 @@ extension UserDefaults {
 }
 
 enum LCUtils { static let appGroupUserDefault = UserDefaults.standard }
-enum LCTabIdentifier { case sources, apps, settings }
+enum LCTabIdentifier { case sources, apps, settings, tweaks }
 class SharedModel: ObservableObject {
     var multiLCStatus = 0
     @Published var selectedTab = LCTabIdentifier.apps
