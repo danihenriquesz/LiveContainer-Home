@@ -253,11 +253,11 @@ struct LCInstalledAppsSection: View {
             LCAppStorageDetailView(appItem: appItem)
         } label: {
             HStack(spacing: 12) {
-                IconImageView(icon: appItem.appModel.appInfo.iconIsDarkIcon(darkModeIcon))
+                IconImageView(icon: appItem.appModel.homeIcon(darkModeIcon))
                     .frame(width: 28, height: 28)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(appItem.appModel.displayName)
+                    Text(appItem.appModel.homeName)
                         .lineLimit(1)
                         .truncationMode(.tail)
 
@@ -290,11 +290,11 @@ private struct LCAppStorageSummaryHeaderView: View {
     
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            IconImageView(icon: appItem.appModel.appInfo.iconIsDarkIcon(darkModeIcon))
+            IconImageView(icon: appItem.appModel.homeIcon(darkModeIcon))
                 .frame(width: iconSize, height: iconSize)
 
             VStack(alignment: .leading) {
-                Text(appItem.appModel.displayName)
+                Text(appItem.appModel.homeName)
                     .font(.headline)
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -364,7 +364,7 @@ private struct LCAppStorageDetailView: View {
                 }
             }
         }
-        .navigationTitle(appItem.appModel.displayName)
+        .navigationTitle(appItem.appModel.homeName)
         .navigationBarTitleDisplayMode(.inline)
     }
 }

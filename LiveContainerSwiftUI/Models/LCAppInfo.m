@@ -178,56 +178,49 @@
     return _info;
 }
 
+// Home 1.2 • The original artwork cache belongs to the host. A read of
+// an icon (including the preview or a reset) must not create or delete files
+// in the installed application. ShareExtension reads the same cache.
+- (NSURL *)homeIconCacheDirectory {
+    if (!_bundlePath.length) return nil;
+    NSURL *bundle = [NSURL fileURLWithPath:_bundlePath isDirectory:YES];
+    NSURL *apps = bundle.URLByDeletingLastPathComponent;
+    if (![apps.lastPathComponent isEqualToString:@"Applications"] ||
+        ![bundle.pathExtension isEqualToString:@"app"]) return nil;
+    NSURL *root = apps.URLByDeletingLastPathComponent;
+    NSURL *cache = [root URLByAppendingPathComponent:@".LCOriginalIcons" isDirectory:YES];
+    return [cache URLByAppendingPathComponent:bundle.lastPathComponent isDirectory:YES];
+}
+
 - (UIImage*)iconIsDarkIcon:(BOOL)isDarkIcon {
-    // if icon is already loaded in memory, return it
-    if(_cachedIcon && !isDarkIcon) {
-        return _cachedIcon;
-    } else if (_cachedIconDark && isDarkIcon) {
-        return _cachedIconDark;
+    UIImage *cached = isDarkIcon ? _cachedIconDark : _cachedIcon;
+    if (cached) return cached;
+    NSURL *directory = [self homeIconCacheDirectory];
+    NSString *name = isDarkIcon ? @"LCAppIconDark.png" : @"LCAppIconLight.png";
+    NSURL *file = [directory URLByAppendingPathComponent:name];
+    UIImage *image = nil;
+    // An IPA update can reuse the same folder. Ignore older thumbnails.
+    NSDate *written = nil;
+    if ([file getResourceValue:&written forKey:NSURLContentModificationDateKey error:nil] &&
+        (!self.installationDate || [written compare:self.installationDate] != NSOrderedAscending)) {
+        image = [UIImage imageWithContentsOfFile:file.path];
     }
-    
-    // check if icon is cached on disk
-    UIImage* uiIcon;
-    NSString* cachedIconPath;
-    if(isDarkIcon) {
-        cachedIconPath = [_bundlePath stringByAppendingPathComponent:@"LCAppIconDark.png"];
-    } else {
-        cachedIconPath = [_bundlePath stringByAppendingPathComponent:@"LCAppIconLight.png"];
-    }
-    NSURL* cachedIconUrl = [NSURL fileURLWithPath:cachedIconPath];
-    
-    if([NSFileManager.defaultManager fileExistsAtPath:cachedIconPath]) {
-        CGImageRef imageRef = loadCGImageFromURL(cachedIconUrl);
-        if (imageRef) {
-            uiIcon = [UIImage imageWithCGImage:imageRef];
-            CGImageRelease(imageRef); // loadCGImageFromURL returns a retained image.
+    if (!image && _bundlePath.length) {
+        image = [UIImage generateIconForBundleURL:[NSURL fileURLWithPath:_bundlePath] style:isDarkIcon hasBorder:YES];
+        if (image && directory && [NSFileManager.defaultManager createDirectoryAtURL:directory
+                                     withIntermediateDirectories:YES attributes:nil error:nil]) {
+            [directory setResourceValue:@YES forKey:NSURLIsExcludedFromBackupKey error:nil];
+            [UIImagePNGRepresentation(image) writeToURL:file options:NSDataWritingAtomic error:nil];
         }
     }
-    
-    // generate and save icon cache to disk
-    if(!uiIcon) {
-        uiIcon = [UIImage generateIconForBundleURL:[NSURL fileURLWithPath:_bundlePath] style:isDarkIcon hasBorder:YES];
-        saveCGImage([uiIcon CGImage], cachedIconUrl);
-    }
-    
-    // cache icon to memory
-    if(isDarkIcon) {
-        _cachedIconDark = uiIcon;
-    } else {
-        _cachedIcon = uiIcon;
-    }
-
-    return uiIcon;
-
+    if (isDarkIcon) _cachedIconDark = image;
+    else _cachedIcon = image;
+    return image;
 }
 
 - (void)clearIconCache {
-    NSString* lightModeIconPath = [_bundlePath stringByAppendingPathComponent:@"LCAppIconLight.png"];
-    NSString* darkModeIconPath = [_bundlePath stringByAppendingPathComponent:@"LCAppIconDark.png"];
-    [NSFileManager.defaultManager removeItemAtPath:lightModeIconPath error:nil];
-    [NSFileManager.defaultManager removeItemAtPath:darkModeIconPath error:nil];
-    [self setCachedColor:nil];
-    [self setCachedColorDark:nil];
+    NSURL *directory = [self homeIconCacheDirectory];
+    if (directory) [NSFileManager.defaultManager removeItemAtURL:directory error:nil];
     _cachedIcon = nil;
     _cachedIconDark = nil;
 }

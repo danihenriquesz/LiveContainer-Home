@@ -232,7 +232,7 @@ final class LCStorageManagementModel: ObservableObject {
 
         return appItems.sorted {
             if $0.totalSize == $1.totalSize {
-                return ($0.appModel.displayName).localizedCaseInsensitiveCompare($1.appModel.displayName) == .orderedAscending
+                return ($0.appModel.homeName).localizedCaseInsensitiveCompare($1.appModel.homeName) == .orderedAscending
             }
             return $0.totalSize > $1.totalSize
         }

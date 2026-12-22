@@ -69,18 +69,24 @@ class LCAppModel {
     }()
     func iconIsDarkIcon(_ dark: Bool) -> UIImage? { icon }
 }
-struct LCAppBannerDelegate {}
+struct LCAppBannerDelegate { let edit: (LCAppModel) -> Void }
 struct LCAppBanner: UIViewRepresentable {
     let appModel: LCAppModel
     let delegate: LCAppBannerDelegate
     let homePin: LCHomePin
+    @ObservedObject private var looks = LCHomeLooks.shared
 
     func makeUIView(context: Context) -> LCHomeIcon {
         let icon = LCHomeIcon(frame: .zero)
-        icon.actions = { UIMenu(children: [UIAction(title: "Containers") { _ in }]) }
         return icon
     }
     func updateUIView(_ icon: LCHomeIcon, context: Context) {
+        icon.actions = {
+            UIMenu(children: [
+                UIAction(title: "Containers") { _ in },
+                UIAction(title: LCHomeLookText.edit) { _ in delegate.edit(appModel) }
+            ])
+        }
         icon.site = homePin.site
         icon.update(model: appModel, dark: false, multitask: false)
         icon.accessibilityIdentifier = "tile\(appModel.index)"
@@ -89,15 +95,43 @@ struct LCAppBanner: UIViewRepresentable {
 
 @main
 struct LauncherFixture: App {
+    @State private var editing: LCHomeEditTarget?
+
     init() {
         let defaults = UserDefaults.standard
         if !CommandLine.arguments.contains("-restore") {
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            try? FileManager.default.removeItem(at: support.appendingPathComponent("LCHomeAppearance.v1"))
             defaults.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
             let count = CommandLine.arguments.contains("-many") ? 11 : 2
             let folder = LCHomeFolder(id: "folder/test", name: "Notes & Post",
                                       members: (0..<count).map { "local/sample\($0)" })
             let data = try! JSONEncoder().encode([folder])
             defaults.set(String(decoding: data, as: UTF8.self), forKey: "LCHomeFolders.v1")
+            if CommandLine.arguments.contains("-import") {
+                // Use the production image importer with a real, non-square,
+                // wide file, then relaunch to check the persisted thumbnail.
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("icon.png")
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 1
+                let bounds = CGRect(x: 0, y: 0, width: 1400, height: 900)
+                let input = UIGraphicsImageRenderer(size: bounds.size, format: format).pngData { ctx in
+                    UIColor.systemPurple.setFill()
+                    ctx.fill(bounds)
+                    let star = UIImage(systemName: "star.fill")!.withTintColor(.white, renderingMode: .alwaysOriginal)
+                    star.draw(in: CGRect(x: 425, y: 195, width: 550, height: 510))
+                }
+                try! input.write(to: url)
+                let png = try! LCHomeIconImport.png(from: url)
+                let thumbnail = UIImage(data: png)!.cgImage!
+                precondition(thumbnail.width == 384 && thumbnail.height == 384)
+                let untouched = try! Data(contentsOf: url)
+                precondition(untouched == input)
+                try! Data("corrupt".utf8).write(to: url)
+                precondition((try? LCHomeIconImport.png(from: url)) == nil)
+                try? FileManager.default.removeItem(at: url)
+                try! LCHomeLooks.shared.save(LCAppModel(2).homeKey!, name: nil, icon: .png(png))
+            }
             if CommandLine.arguments.contains("-footer") {
                 defaults.set("midnight", forKey: "LCHomeTheme")
             }
@@ -137,13 +171,14 @@ struct LauncherFixture: App {
         WindowGroup {
             TabView {
                 NavigationView {
-                    LCHomeView(delegate: LCAppBannerDelegate(), installing: false, progress: 0) { _ in }
+                    LCHomeView(delegate: LCAppBannerDelegate { editing = LCHomeEditTarget($0) }, installing: false, progress: 0) { _ in }
                         .navigationBarHidden(true)
                         .modifier(LCHomeChrome())
                 }.navigationViewStyle(.stack)
             }
             .environmentObject(SharedModel())
             .environmentObject(LCAppSortManager())
+            .sheet(item: $editing) { LCHomeAppEditor(target: $0) }
             .task { await preview() }
         }
     }

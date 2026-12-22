@@ -35,13 +35,37 @@ assert "LCDeviceModelIdentifier" in profiles and "LCDeviceModelIdentifier" in Pa
 print("OK: device profile identifiers match")
 
 views = Path("LiveContainerSwiftUI/Views")
-# Keep the untouched list and test the new launcher behavior in main.swift.
-navigation_111 = {
-    "AppList/LCAppListView.swift": "9f7cfb54d00b382f0f23a5f5bdb9ad9b0949876ab7a938c8501f9eb3764ffcb2",
-}
-for name, digest in navigation_111.items():
-    assert hashlib.sha256((views / name).read_bytes()).hexdigest() == digest, name
-print("OK: Classic list unchanged")
+# Retain the existing hash on the classic launcher after accounting for the
+# new editor sheet and the two alias-aware searches. Keep unlock gates intact.
+classic = (views / "AppList/LCAppListView.swift").read_text()
+assert classic.count("app.matchesHomeSearch(searchContext.debouncedQuery)") == 2
+original = classic.replace("    @State private var appearance: LCHomeEditTarget?\n", "").replace(
+    "        .sheet(item: $appearance) { LCHomeAppEditor(target: $0) }\n", "").replace(
+    """    func editAppearance(of model: LCAppModel) {
+        appearance = LCHomeEditTarget(model)
+    }
+
+""", "").replace("app.matchesHomeSearch(searchContext.debouncedQuery)",
+                   """app.appInfo.displayName().localizedCaseInsensitiveContains(searchContext.debouncedQuery) ||
+                app.appInfo.bundleIdentifier()!.localizedCaseInsensitiveContains(searchContext.debouncedQuery)""")
+assert hashlib.sha256(original.encode()).hexdigest() == "9f7cfb54d00b382f0f23a5f5bdb9ad9b0949876ab7a938c8501f9eb3764ffcb2"
+print("OK: classic list and unlock flow unchanged outside appearance and search")
+appearance = json.loads((views / "AppList/HomeAppearance.xcstrings").read_text())["strings"]
+look_sources = (views / "AppList/LCHomeAppearance.swift").read_text() + (views / "AppList/LCHomeHostAppearance.swift").read_text()
+for key, fallback in re.findall(r'label\("(\w+)", "([^"]+)"\)', look_sources):
+    entry = appearance[key]["localizations"]
+    assert entry["en"]["stringUnit"]["value"] == fallback
+    assert all(entry[locale]["stringUnit"]["value"].strip() for locale in ("pt-PT", "pt-BR"))
+store = (views / "AppList/LCHomeAppearanceStore.swift").read_text()
+editor = (views / "AppList/LCHomeAppearance.swift").read_text()
+banner = (views / "AppList/LCAppBanner/LCAppBannerView.swift").read_text()
+cache = Path("LiveContainerSwiftUI/Models/LCAppInfo.m").read_text().split("- (NSURL *)homeIconCacheDirectory", 1)[1].split("- (UIImage *)generateLiveContainerWrappedIcon", 1)[0]
+assert ".applicationSupportDirectory" in editor
+assert ".LCOriginalIcons" in cache and "stringByAppendingPathComponent" not in cache and "[self save]" not in cache
+assert "appInfo.cachedColor" not in banner
+for forbidden in [".bundlePath(", ".setBundlePath", "appInfo.save", "patchExecAndSign", "appInfo.remark", "clearIconCache", "LCPath."]:
+    assert forbidden not in store + editor
+print("OK: localized appearance UI, separate host files and original icon cache")
 folder_strings = json.loads((views / "AppList/HomeFolders.xcstrings").read_text())["strings"]
 for entry in folder_strings.values():
     for locale in ("en", "pt-PT", "pt-BR"):

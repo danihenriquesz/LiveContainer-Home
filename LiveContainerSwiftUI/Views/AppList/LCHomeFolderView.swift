@@ -88,6 +88,7 @@ struct LCHomeFolderPreview: UIViewRepresentable {
     let open: (Bool, UnitPoint) -> Void
     let ungroup: () -> Void
     let pin: () -> Void
+    @ObservedObject private var looks = LCHomeLooks.shared
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var dark = false
 
     func makeUIView(context: Context) -> LCHomeFolderIcon { LCHomeFolderIcon(frame: .zero) }
@@ -97,7 +98,7 @@ struct LCHomeFolderPreview: UIViewRepresentable {
         icon.open = open
         icon.accessibilityLabel = "\(LCHomeFolderText.folder), \(folder.name), \(members.count)"
         icon.accessibilityIdentifier = "home.folder"
-        icon.display(members.prefix(9).map { $0.model.appInfo.iconIsDarkIcon(dark) })
+        icon.display(members.prefix(9).map { $0.model.homeIcon(dark) })
         icon.actions = { [weak icon] in
             var actions = [UIAction(title: LCHomeFolderText.rename, image: UIImage(systemName: "pencil")) { [weak icon] _ in
                 icon?.reveal(editing: true)
@@ -299,7 +300,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
                 }
                 .buttonStyle(.plain)
                 .offset(x: -metrics.side * 0.44, y: -20)
-                .accessibilityLabel(LCHomeFolderText.remove + ", " + item.model.displayName)
+                .accessibilityLabel(LCHomeFolderText.remove + ", " + item.model.homeName)
             }
         }
     }

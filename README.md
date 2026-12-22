@@ -2,6 +2,18 @@
 
 Uma versão independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer) com um ecrã inicial para iPhone e iPad. Baseada na versão 3.8.15, revisão [5c4900e](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0). Alterações de 17, 18 e 22 de dezembro de 2026 distribuídas com a [licença AGPL-3.0](LICENSE).
 
+## Home 1.2.0 · Nome e ícone
+
+Mantém premida uma app e escolhe **Nome e ícone**. Escreve um nome ou escolhe uma fotografia ou um ficheiro de imagem. A pré-visualização mostra o recorte quadrado ao centro. Toca em **Guardar**. Para repor só o nome, limpa o campo com o **×**. Para repor só a imagem, usa **Repor ícone original**. **Cancelar** descarta a edição.
+
+A grelha, as pastas, a Dock e a lista completa mostram as escolhas. A pesquisa reconhece o nome original, o novo e o identificador. As cópias da mesma app podem ter aparências diferentes. Os contentores da mesma cópia partilham a escolha. A aparência fica nesta instância do LiveContainer e acompanha as atualizações que substituem a mesma instalação. Desinstalar essa cópia pelo menu remove a personalização. O nome original continua visível nas operações de sistema, nos atalhos exportados e nas confirmações de remoção.
+
+Apenas o LiveContainer guarda estas preferências. O índice e as imagens reduzidas, até 384 × 384, ficam em `Library/Application Support/LCHomeAppearance.v1` no espaço privado do anfitrião. O editor não altera ficheiros da app, dados dos contentores, assinaturas ou identificadores. As miniaturas originais usadas também pela extensão de partilha ficam em `.LCOriginalIcons`, ao lado de `Applications`. As imagens antigas dentro das apps ficam intactas.
+
+### O próprio LiveContainer
+
+Abre **Personalizar → LiveContainer no ecrã principal** ou procura a mesma opção nas **Definições**. Escolhe **Predefinido**, **Azul clássico** ou **Grafite**. O iOS confirma a alteração do ícone. A lista depende dos ícones disponíveis na instalação. O nome do pacote instalado mantém-se. Para teres um nome e uma imagem à tua escolha no ecrã principal, toca em **Criar na app Atalhos**, adiciona **Abrir app**, escolhe LiveContainer e, nos detalhes, usa **Ecrã principal**. Personaliza o nome e a imagem do atalho e toca em **Adicionar**.
+
 ## Começar
 
 1. Os ícones **+ Adicionar app** e **… Mais opções** ficam no fim da última página, depois das apps e das pastas. Toca em **+** para escolher um ficheiro IPA, usar uma ligação ou abrir **Fontes**. A instância secundária mantém apenas **…**.
@@ -19,9 +31,9 @@ O modo completo mantém os separadores e as opções avançadas. Em iOS 15, a ba
 
 ## Retomar apps
 
-Nesta variante da Home 1.1.2, quando o iOS volta a ligar uma janela, o Launcher recupera a sessão que ainda está em execução. A desvinculação temporária de uma janela já não pede o fecho da app. No modo normal, a app ocupa o próprio processo do LiveContainer. O iOS pode terminar processos em segundo plano por falta de memória. Nesses casos, o conteúdo recuperável depende da app. A atualização não ativa o reinício automático nem altera a opção que já escolheste.
+Na Home 1.2.0, quando o iOS volta a ligar uma janela, o Launcher recupera a sessão que ainda está em execução. A desvinculação temporária de uma janela já não pede o fecho da app. No modo normal, a app ocupa o próprio processo do LiveContainer. O iOS pode terminar processos em segundo plano por falta de memória. Nesses casos, o conteúdo recuperável depende da app. A atualização não ativa o reinício automático nem altera a opção que já escolheste.
 
-## Versão de teste 1.1.2
+## Funcionalidades da Home 1.1.2
 
 Esta versão mantém a navegação da 1.1.1 e oferece 27 perfis de modelo para testes locais em apps de 64 bits.
 
@@ -44,9 +56,7 @@ Usa a secção **Releases** desta fork para obter a versão Home. Escolhe uma da
 
 A variante com SideStore reutiliza os componentes SideStore publicados na Home 1.1.2 depois de verificar a soma SHA-256. O LiveContainer, as suas extensões e a interface são compilados a partir da revisão atual.
 
-O workflow **Home folders and resume** compila esta variante na branch `feature/home-folders` e guarda os dois IPAs e o código como artefactos de teste. A versão publicada da Home 1.1.2 continua disponível em [Releases](https://github.com/danihenriquesz/LiveContainer-Home/releases/tag/home-v1.1.2).
-
-O workflow **LiveContainer Home** no GitHub Actions compila as duas variantes. Só publica a versão de teste `home-v1.1.2` quando executado em `main` com **publish** ativo. O Codemagic executa os mesmos testes e prepara os ficheiros sem publicar. A publicação inclui o código da revisão compilada, o submódulo fixado e as somas SHA-256.
+O workflow **Home folders and resume** compila esta variante na branch `feature/home-folders`. A publicação da [Home 1.2.0](https://github.com/danihenriquesz/LiveContainer-Home/releases/tag/home-v1.2.0) exige que os testes de lógica, os testes de interface e a verificação de ambos os IPAs terminem com sucesso. Os pacotes incluem as extensões. A publicação inclui as somas SHA-256 e o código da revisão compilada, com o submódulo fixado.
 
 Para compilar numa cópia Git limpa em macOS com Xcode 26.3 ou posterior, inicializa os submódulos e executa `bash HomeBuild/build.sh`. Os testes de lógica também correm em Linux com Swift e Python 3 através de `bash HomeTests/run.sh`. A [lista de testes em dispositivo](HomeTests/DEVICE.md) identifica o que ainda exige verificação em iPhone ou iPad.
 

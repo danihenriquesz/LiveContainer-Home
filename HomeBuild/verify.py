@@ -67,9 +67,30 @@ def verify(path, with_store):
         return info["CFBundleVersion"]
 
 
+def verify_appearance(path):
+    with zipfile.ZipFile(path) as ipa:
+        info = plistlib.loads(ipa.read(ROOT + "Info.plist"))
+        assert info["CFBundleDisplayName"] == "LiveContainer"
+        for key in ("CFBundleIcons", "CFBundleIcons~ipad"):
+            assert info[key]["CFBundlePrimaryIcon"]["CFBundleIconName"] == "AppIcon"
+            assert {"AppIconGrey", "AppIconClassic"} <= set(info[key]["CFBundleAlternateIcons"])
+        for icon in ("AppIcon", "AppIconClassic", "AppIconGrey"):
+            for size in ("60x60@2x.png", "76x76@2x~ipad.png"):
+                assert ipa.read(ROOT + icon + size).startswith(b"\x89PNG")
+        ui = ROOT + "Frameworks/LiveContainerSwiftUI.framework/"
+        binary = ipa.read(ui + "LiveContainerSwiftUI")
+        for marker in (b"LCHomeAppearance.v1", b"shortcuts://create-shortcut", b"setAlternateIconName:completionHandler:"):
+            assert marker in binary, marker
+        strings = plistlib.loads(ipa.read(ui + "pt-PT.lproj/HomeAppearance.strings"))
+        assert strings["edit"] == "Nome e ícone" and strings["save"] == "Guardar"
+        print(f"OK: host icons, app editor and Portuguese in {path}")
+
+
 if __name__ == "__main__":
     standalone = verify(sys.argv[1], False)
     combined = verify(sys.argv[2], True)
+    for package in sys.argv[1:3]:
+        verify_appearance(package)
     if standalone != combined:
         raise ValueError("IPA versions do not match")
     print(f"Verified both LiveContainer Home packages built from {standalone}")

@@ -87,6 +87,7 @@ struct LCHomeView: View {
 
     @EnvironmentObject private var shared: SharedModel
     @EnvironmentObject private var sorter: LCAppSortManager
+    @ObservedObject private var looks = LCHomeLooks.shared
     @StateObject private var photo = LCHomePhotoStore()
     @AppStorage("LCHomeTheme") private var theme: LCHomeTheme = .tide
     @AppStorage("LCHomeDim") private var dim = 0.14
@@ -119,7 +120,7 @@ struct LCHomeView: View {
                 return (app.uiIsShared ? "shared/" : "local/") + key
             },
             matches: { app, term in
-                app.displayName.localizedStandardContains(term) || app.bundleIdentifier.localizedStandardContains(term)
+                app.matchesHomeSearch(term)
             })
         return GeometryReader { proxy in
             let compact = proxy.size.height < 440
@@ -402,7 +403,7 @@ struct LCHomeView: View {
             LCAppBanner(appModel: app.model, delegate: delegate, homePin: pin)
                 .frame(width: size, height: size)
                 .shadow(color: .black.opacity(0.17), radius: 4, y: 2)
-            if showName { caption(app.model.displayName) }
+            if showName { caption(app.model.homeName) }
         }
         .frame(maxWidth: .infinity)
     }

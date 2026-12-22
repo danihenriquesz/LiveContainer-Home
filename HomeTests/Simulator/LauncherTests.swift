@@ -62,6 +62,70 @@ final class LauncherTests: XCTestCase {
         action.tap()
     }
 
+    func editLook() {
+        center(tile(2)).press(forDuration: 0.7)
+        let item = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Name and icon")).firstMatch
+        XCTAssertTrue(item.waitForExistence(timeout: 8))
+        item.tap()
+        XCTAssertTrue(app.textFields["look.name"].waitForExistence(timeout: 8))
+    }
+
+    func testAppAppearance() {
+        start(["-import", "-footer"])
+        let frame = tile(2).frame
+        editLook()
+        XCTAssertTrue(app.buttons["look.resetIcon"].exists)
+        let input = app.textFields["look.name"]
+        input.tap()
+        input.typeText("Orchard")
+        picture("Editor")
+        app.buttons["look.save"].tap()
+        let renamed = app.buttons.matching(NSPredicate(format: "label == %@", "Orchard")).firstMatch
+        XCTAssertTrue(renamed.waitForExistence(timeout: 8))
+        XCTAssertEqual(tile(2).frame.midX, frame.midX, accuracy: 1)
+        app.terminate()
+        start(["-restore", "-footer"])
+        XCTAssertTrue(renamed.waitForExistence(timeout: 8))
+        picture("CustomApp")
+        for term in ["Orchard", "Garden"] {
+            control("search").tap()
+            let query = control("searchField")
+            XCTAssertTrue(query.waitForExistence(timeout: 6))
+            query.typeText(term)
+            XCTAssertTrue(renamed.waitForExistence(timeout: 5))
+            XCTAssertTrue(tile(2).isHittable)
+            control("cancelSearch").tap()
+            XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        }
+        editLook()
+        app.buttons["look.resetName"].tap()
+        app.buttons["look.resetIcon"].tap()
+        app.buttons["look.cancel"].tap()
+        XCTAssertTrue(renamed.waitForExistence(timeout: 5))
+        editLook()
+        app.buttons["look.resetName"].tap()
+        app.buttons["look.resetIcon"].tap()
+        app.buttons["look.save"].tap()
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@", "Garden")).firstMatch.waitForExistence(timeout: 6))
+        editLook()
+        XCTAssertFalse(app.buttons["look.resetIcon"].exists)
+        XCTAssertFalse(app.buttons["look.resetName"].exists)
+        app.buttons["look.cancel"].tap()
+    }
+
+    func testHostIconOptions() {
+        start(["-footer"])
+        control("style").tap()
+        let link = control("hostAppearance")
+        XCTAssertTrue(link.waitForExistence(timeout: 8))
+        link.tap()
+        for name in ["AppIcon", "AppIconClassic", "AppIconGrey", "shortcut"] {
+            let item = app.descendants(matching: .any).matching(identifier: "host." + name).firstMatch
+            XCTAssertTrue(item.waitForExistence(timeout: 6), name)
+        }
+        picture("HostIcons")
+    }
+
     func testDockAndPageControl() {
         start(["-footer"])
         let search = control("search")

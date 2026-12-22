@@ -23,12 +23,12 @@ struct LCCustomSortView: View {
                 if !localApps.isEmpty {
                         ForEach(localApps, id: \.self) { app in
                             HStack {
-                                IconImageView(icon: app.appInfo.iconIsDarkIcon(darkModeIcon))
+                                IconImageView(icon: app.homeIcon(darkModeIcon))
                                     .frame(width: 60, height: 60)
                                     .clipShape(RoundedRectangle(cornerRadius: 16))
                                 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(app.appInfo.displayName())
+                                    Text(app.homeName)
                                         .font(.system(size: 16, weight: .bold))
                                         .lineLimit(1)
                                     Text("\(app.appInfo.version() ?? "?") - \(app.appInfo.bundleIdentifier() ?? "?")")
@@ -54,11 +54,11 @@ struct LCCustomSortView: View {
                     Section("lc.appList.hiddenApps".loc) {
                         ForEach(localHiddenApps, id: \.self) { app in
                              HStack {
-                                 IconImageView(icon: app.appInfo.iconIsDarkIcon(darkModeIcon))
+                                 IconImageView(icon: app.homeIcon(darkModeIcon))
                                     .frame(width: 60, height: 60)
                                 
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(app.appInfo.displayName())
+                                    Text(app.homeName)
                                         .font(.system(size: 16, weight: .bold))
                                         .lineLimit(1)
                                     Text("\(app.appInfo.version() ?? "?") - \(app.appInfo.bundleIdentifier() ?? "?")")
@@ -126,8 +126,8 @@ struct LCCustomSortView: View {
     }
     
     private func resetToAlphabetical() {
-        self.localApps.sort { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
-        self.localHiddenApps.sort { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
+        self.localApps.sort { $0.homeName.localizedStandardCompare($1.homeName) == .orderedAscending }
+        self.localHiddenApps.sort { $0.homeName.localizedStandardCompare($1.homeName) == .orderedAscending }
     }
     
     private func cancelChanges() {

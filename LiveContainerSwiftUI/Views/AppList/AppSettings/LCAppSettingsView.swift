@@ -203,7 +203,7 @@ struct LCAppSettingsView: View {
                     Picker(selection: $model.uiSelected32BitEmulator) {
                         ForEach(sharedModel.arm32EmuApps, id: \.self) { app in
                             Text("lc.common.default".loc).tag("")
-                            Text(app.appInfo.displayName()).tag(app.appInfo.relativeBundlePath!)
+                            Text(app.homeName).tag(app.appInfo.relativeBundlePath!)
                         }
                     } label: {
                         Text("lc.appSettings.selected32BitEmulator".loc)
@@ -412,7 +412,7 @@ struct LCAppSettingsView: View {
             }
 
         }
-        .navigationTitle(appInfo.displayName())
+        .navigationTitle(model.homeName)
         .navigationBarTitleDisplayMode(.inline)
         .alert("lc.common.error".loc, isPresented: $errorShow) {
             Button("lc.common.ok".loc, action: {
@@ -671,7 +671,9 @@ struct LCAppSettingsView: View {
             
             appInfo.setBundlePath(LCPath.lcGroupBundlePath.appendingPathComponent(appInfo.relativeBundlePath).path)
             appInfo.isShared = true
+            let oldKey = model.homeKey
             model.uiIsShared = true
+            try LCHomeLooks.shared.move(from: oldKey, to: model.homeKey)
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true
@@ -729,10 +731,12 @@ struct LCAppSettingsView: View {
             
             appInfo.setBundlePath(LCPath.bundlePath.appendingPathComponent(appInfo.relativeBundlePath).path)
             appInfo.isShared = false
+            let oldKey = model.homeKey
             model.uiIsShared = false
             for container in model.uiContainers {
                 container.isShared = false
             }
+            try LCHomeLooks.shared.move(from: oldKey, to: model.homeKey)
         } catch {
             errorInfo = error.localizedDescription
             errorShow = true

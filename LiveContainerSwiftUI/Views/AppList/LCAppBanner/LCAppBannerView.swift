@@ -134,20 +134,19 @@ final class LCAppBannerRootView: UIView {
 
     func update(
         model: LCAppModel,
-        appInfo: LCAppInfo,
         dynamicColors: Bool,
         darkModeIcon: Bool,
         multitask: Bool,
         traitCollection: UITraitCollection
     ) {
-        let icon = appInfo.iconIsDarkIcon(darkModeIcon) ?? UIImage()
-        let mainColor = Self.extractMainHueColor(appInfo: appInfo, icon: icon, darkModeIcon: darkModeIcon)
+        let icon = model.homeIcon(darkModeIcon)
+        let mainColor = Self.extractMainHueColor(icon: icon)
         let accentColor = dynamicColors ? mainColor : (UIColor(named: "FontColor") ?? .systemBlue)
         let textColor = Self.readableTextColor(for: accentColor, traitCollection: traitCollection)
 
         iconImageView.image = icon
         windows.isHidden = !multitask
-        nameLabel.text = model.displayName
+        nameLabel.text = model.homeName
         nameLabel.textColor = .label
         versionLabel.text = "\(model.version) - \(model.bundleIdentifier)"
         versionLabel.textColor = textColor
@@ -176,7 +175,7 @@ final class LCAppBannerRootView: UIView {
             isEnabled: !model.isAppRunning
         )
 
-        var accessibilityParts = [model.displayName, "\(model.version) - \(model.bundleIdentifier)"]
+        var accessibilityParts = [model.homeName, "\(model.version) - \(model.bundleIdentifier)"]
         if multitask { accessibilityParts.append("lc.home.opensInWindow".loc) }
         if !model.uiRemark.isEmpty {
             accessibilityParts.append(model.uiRemark)
@@ -185,14 +184,15 @@ final class LCAppBannerRootView: UIView {
         detailStack.accessibilityLabel = accessibilityParts.joined(separator: ", ")
     }
 
-    private static func extractMainHueColor(appInfo: LCAppInfo, icon: UIImage, darkModeIcon: Bool) -> UIColor {
-        if darkModeIcon, let cachedColor = appInfo.cachedColorDark {
-            return cachedColor
-        }
-        if !darkModeIcon, let cachedColor = appInfo.cachedColor {
-            return cachedColor
-        }
+    // A user-selected icon must never update cachedColor in LCAppInfo.plist.
+    private static let colors: NSCache<UIImage, UIColor> = {
+        let cache = NSCache<UIImage, UIColor>()
+        cache.countLimit = 32
+        return cache
+    }()
 
+    private static func extractMainHueColor(icon: UIImage) -> UIColor {
+        if let color = colors.object(forKey: icon) { return color }
         guard let cgImage = icon.cgImage else {
             return .clear
         }
@@ -230,11 +230,7 @@ final class LCAppBannerRootView: UIView {
             color = UIColor(hue: hue, saturation: saturation, brightness: max(brightness, 0.3), alpha: 1)
         }
 
-        if darkModeIcon {
-            appInfo.cachedColorDark = color
-        } else {
-            appInfo.cachedColor = color
-        }
+        colors.setObject(color, forKey: icon)
         return color
     }
 

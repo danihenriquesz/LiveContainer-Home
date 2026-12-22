@@ -11,6 +11,7 @@ import SwiftUI
 import UIKit
 
 protocol LCAppBannerDelegate {
+    func editAppearance(of model: LCAppModel)
     func removeApp(app: LCAppModel)
     func installMdm(data: Data)
     func openNavigationView(view: AnyView)
@@ -21,6 +22,7 @@ struct LCAppBanner: UIViewControllerRepresentable {
     var delegate: LCAppBannerDelegate
 
     @ObservedObject var model: LCAppModel
+    @ObservedObject private var looks = LCHomeLooks.shared
 
     @AppStorage("dynamicColors", store: LCUtils.appGroupUserDefault) private var dynamicColors = true
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkModeIcon = false

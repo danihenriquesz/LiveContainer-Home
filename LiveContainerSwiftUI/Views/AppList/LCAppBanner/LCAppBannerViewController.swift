@@ -90,7 +90,6 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         }
         bannerView.update(
             model: configuration.model,
-            appInfo: configuration.model.appInfo,
             dynamicColors: configuration.dynamicColors,
             darkModeIcon: configuration.darkModeIcon,
             multitask: configuration.multitask,
@@ -189,6 +188,14 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
             })
         }
 
+        if model.homeKey != nil {
+            sectionChildren.append(UIAction(
+                title: LCHomeLookText.edit, image: UIImage(systemName: "square.and.pencil")
+            ) { [weak self] _ in
+                Task { [weak self] in await self?.editAppearance(of: model) }
+            })
+        }
+
         if let takeOut = homePin?.takeOut {
             sectionChildren.append(UIAction(
                 title: LCHomeFolderText.remove, image: UIImage(systemName: "folder.badge.minus")
@@ -245,7 +252,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         }
 
         menuChildren.append(UIMenu(
-            title: homeIcon == nil ? (appInfo.relativeBundlePath ?? "") : model.displayName,
+            title: homeIcon == nil ? (appInfo.relativeBundlePath ?? "") : model.homeName,
             options: .displayInline,
             children: sectionChildren
         ))
@@ -262,6 +269,19 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         }
     }
 
+    private func editAppearance(of model: LCAppModel) async {
+        if model.appInfo.isLocked && !DataManager.shared.model.isHiddenAppUnlocked {
+            do {
+                guard try await LCUtils.authenticateUser() else { return }
+            } catch {
+                showError(error.localizedDescription)
+                return
+            }
+        }
+        guard model === configuration.model else { return }
+        delegate.editAppearance(of: model)
+    }
+
     private func openSettings() {
         delegate.openNavigationView(view: AnyView(LCAppSettingsView(model: configuration.model)))
     }
@@ -276,7 +296,9 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
 
     private func uninstall() async {
         let appInfo = configuration.model.appInfo
-        let displayName = appInfo.displayName() ?? configuration.model.displayName
+        let original = configuration.model.displayName
+        let alias = configuration.model.homeName
+        let displayName = alias == original ? original : "\(alias) (\(original))"
         let shouldUninstall = await presentConfirmation(
             title: "lc.appBanner.confirmUninstallTitle".loc,
             message: "lc.appBanner.confirmUninstallMsg %@".localizeWithFormat(displayName),
@@ -304,8 +326,15 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
             }
 
             let fileManager = FileManager.default
+            let appearanceKey = configuration.model.homeKey
+            let iconCache = appInfo.homeIconCacheDirectory()
             try fileManager.removeItem(atPath: bundlePath)
             delegate.removeApp(app: configuration.model)
+            if let iconCache { try? fileManager.removeItem(at: iconCache) }
+            if let appearanceKey {
+                do { try LCHomeLooks.shared.save(appearanceKey, name: nil, icon: .original) }
+                catch { showError(error.localizedDescription) }
+            }
 
             if shouldRemoveAppFolders {
                 for container in containers {

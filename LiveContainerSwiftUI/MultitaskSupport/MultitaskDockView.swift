@@ -1109,6 +1109,17 @@ struct AppIconView: View {
     @EnvironmentObject var dockManager: MultitaskDockManager
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) var darkModeIcon = false
     
+    @ObservedObject private var looks = LCHomeLooks.shared
+
+    // Resolve only by installation or container, never the displayed alias.
+    private var appearance: LCHomeAppearance {
+        let model = DataManager.shared.model
+        let owner = (model.apps + model.hiddenApps).first { candidate in
+            candidate.appInfo === app.appInfo || candidate.uiContainers.contains { $0.folderName == app.appUUID }
+        }
+        return looks[owner?.homeKey]
+    }
+
     private var iconSize: CGFloat {
         return dockManager.adaptiveIconSize
     }
@@ -1117,7 +1128,7 @@ struct AppIconView: View {
         Group {
             if isLoading && appIcon == nil {
                 LoadingIconView()
-            } else if let icon = appIcon {
+            } else if let icon = looks.image(appearance.icon) ?? appIcon {
                 IconImageView(icon: icon)
             } else {
                 RoundedRectangle(cornerRadius: 16)

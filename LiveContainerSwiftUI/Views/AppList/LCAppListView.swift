@@ -39,6 +39,7 @@ struct AppReplaceOption : Hashable {
 
 struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
     @State private var showsHome = true
+    @State private var appearance: LCHomeEditTarget?
     @State var didAppear = false
     // ipa choosing stuff
     @State var choosingIPA = false
@@ -100,8 +101,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             return apps
         } else {
             return apps.filter { app in
-                app.appInfo.displayName().localizedCaseInsensitiveContains(searchContext.debouncedQuery) ||
-                app.appInfo.bundleIdentifier()!.localizedCaseInsensitiveContains(searchContext.debouncedQuery)
+                app.matchesHomeSearch(searchContext.debouncedQuery)
             }
         }
     }
@@ -112,8 +112,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
             return apps
         } else {
             return apps.filter { app in
-                app.appInfo.displayName().localizedCaseInsensitiveContains(searchContext.debouncedQuery) ||
-                app.appInfo.bundleIdentifier()!.localizedCaseInsensitiveContains(searchContext.debouncedQuery)
+                app.matchesHomeSearch(searchContext.debouncedQuery)
             }
         }
     }
@@ -332,6 +331,7 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
 
     var body: some View {
         appBrowser
+        .sheet(item: $appearance) { LCHomeAppEditor(target: $0) }
         .alert("lc.common.error".loc, isPresented: $errorShow){
             Button("lc.common.ok".loc, action: {
             })
@@ -989,6 +989,10 @@ struct LCAppListView : View, LCAppBannerDelegate, LCAppModelDelegate {
         
     }
     
+    func editAppearance(of model: LCAppModel) {
+        appearance = LCHomeEditTarget(model)
+    }
+
     func removeApp(app: LCAppModel) {
         DispatchQueue.main.async {
             sharedModel.apps.removeAll { now in

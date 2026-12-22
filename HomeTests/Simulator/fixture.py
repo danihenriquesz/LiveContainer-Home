@@ -49,8 +49,14 @@ for name, kind, ext, product in [
         ref = add("PBXFileReference", path=path.name, lastKnownFileType="sourcecode.swift", sourceTree="<group>")
         sources.append(ref)
         files.append(add("PBXBuildFile", fileRef=ref))
+    resources = []
+    if not is_test:
+        for path, file_type in [("Assets.xcassets", "folder.assetcatalog"), ("HomeAppearance.xcstrings", "text.json.xcstrings")]:
+            ref = add("PBXFileReference", path=path, lastKnownFileType=file_type, sourceTree="<group>")
+            sources.append(ref)
+            resources.append(add("PBXBuildFile", fileRef=ref))
     phases = [add("PBX" + phase + "BuildPhase", buildActionMask="2147483647",
-                  files=files if phase == "Sources" else [], runOnlyForDeploymentPostprocessing="0")
+                  files=files if phase == "Sources" else resources if phase == "Resources" else [], runOnlyForDeploymentPostprocessing="0")
               for phase in ("Sources", "Frameworks", "Resources")]
     output = add("PBXFileReference", path=name + ext, explicitFileType=kind, sourceTree="BUILT_PRODUCTS_DIR")
     products.append(output)
@@ -62,7 +68,9 @@ for name, kind, ext, product in [
                     remoteGlobalIDString=targets[0], remoteInfo="Launcher")
         dependencies.append(add("PBXTargetDependency", target=targets[0], targetProxy=proxy))
     else:
-        settings.update(INFOPLIST_KEY_UILaunchScreen_Generation="YES",
+        settings.update(ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",
+                        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES="AppIconClassic AppIconGrey",
+                        INFOPLIST_KEY_UILaunchScreen_Generation="YES",
                         INFOPLIST_KEY_UIApplicationSceneManifest_Generation="YES")
     target = add("PBXNativeTarget", name=name, productName=name, buildPhases=phases,
                  buildConfigurationList=configs(**settings), productReference=output,

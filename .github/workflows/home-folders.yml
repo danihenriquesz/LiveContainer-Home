@@ -81,7 +81,7 @@ jobs:
                   assert strings["remove"] == "Retirar da pasta"
                   print("Checked Home folders in", package)
           PY
-      - name: Upload test builds without creating a release
+      - name: Upload verified Home packages
         uses: actions/upload-artifact@v7
         with:
           name: LiveContainer-Home-Folders
@@ -89,3 +89,54 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 5
+
+  release:
+    name: Publish LiveContainer Home 1.2.0
+    needs: [logic, simulator, verify]
+    if: >-
+      github.repository == 'danihenriquesz/LiveContainer-Home' &&
+      github.ref == 'refs/heads/feature/home-folders' &&
+      github.event.head_commit.message == 'Release LiveContainer Home 1.2.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency: release-home-v1.2.0
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: LiveContainer-Home-Folders
+          path: dist
+      - name: Check packages and create the release on this fork
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha256sum --check SHA256SUMS
+          for name in LiveContainer-Home.ipa LiveContainer-Home+SideStore.ipa LiveContainer-Home-Source.zip; do
+            test -s "$name"
+            unzip -tq "$name"
+          done
+          # Never publish a superseded build or replace an existing release.
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/feature/home-folders" --jq .object.sha)" = "$GITHUB_SHA"
+          if gh release view home-v1.2.0 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo "Home 1.2.0 already exists" >&2
+            exit 1
+          fi
+          cat > notes.md <<'END'
+          **LiveContainer Home 1.2.0** é uma fork independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer), distribuída sob a licença AGPL-3.0.
+
+          - Mantém premida uma app e toca em **Nome e ícone**. Escolhe uma fotografia ou um ficheiro e guarda. Podes repor o nome e a imagem em separado. Cada cópia instalada tem as suas preferências locais. Os ficheiros e os contentores das apps ficam intactos.
+          - Pesquisa pelo nome original ou personalizado. A grelha, as pastas, a Dock e a lista completa usam a mesma personalização.
+          - Em **Personalizar → LiveContainer no ecrã principal**, escolhe o ícone predefinido, azul clássico ou grafite. O iOS mantém o nome instalado. Para outro nome ou uma imagem tua, segue as instruções para criar um atalho.
+          - Inclui a navegação por pastas, a Dock sem legendas e os menus fixos na última página.
+
+          **Instalação** — Escolhe apenas um IPA. O ficheiro com +SideStore inclui o SideStore. Faz uma cópia dos dados e usa o mesmo método de assinatura da instalação anterior, mantendo as extensões para a multitarefa. Os pacotes precisam de assinatura.
+
+          A compilação, os testes de lógica, os testes da interface com apps de exemplo no simulador e a verificação de ambos os pacotes passaram. Falta a validação em iPhone ou iPad físico. O ZIP LiveContainer-Home-Source inclui o código da revisão compilada e o submódulo litehook. As somas SHA-256 estão em SHA256SUMS.
+          END
+          gh release create home-v1.2.0 --repo "$GH_REPO" --target "$GITHUB_SHA" --latest \
+            --title "LiveContainer Home 1.2.0 — Nomes e ícones" --notes-file notes.md \
+            LiveContainer-Home.ipa LiveContainer-Home+SideStore.ipa LiveContainer-Home-Source.zip SHA256SUMS

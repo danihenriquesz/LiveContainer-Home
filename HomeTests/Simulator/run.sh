@@ -6,14 +6,16 @@ work=$(mktemp -d)
 output="$PWD/SimulatorChecks"
 mkdir -p "$output"
 src=LiveContainerSwiftUI/Views/AppList
-cp "$src"/LCHome{Layout,View,Wallpaper,FolderView,Drag}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
+cp "$src"/LCHome{Layout,View,Wallpaper,FolderView,Drag,Appearance,AppearanceStore,HostAppearance}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
 (
   cd "$work"
   xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 \
       -target "$(uname -m)-apple-ios16.0-simulator" Launcher.swift LCHome*.swift
 )
 echo "Checked launcher against the simulator SDK"
-cp HomeTests/Simulator/fixture.py "$work"
+cp HomeTests/Simulator/fixture.py "$src/HomeAppearance.xcstrings" "$work"
+mkdir "$work/Assets.xcassets"
+cp -R Resources/Assets.xcassets/{Contents.json,AppIcon*.appiconset} "$work/Assets.xcassets/"
 phone=$(xcrun simctl list devices available -j | python3 -c '
 import json,sys
 data=json.load(sys.stdin)["devices"]

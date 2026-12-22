@@ -171,7 +171,7 @@ final class LCHomePhotoStore: ObservableObject {
     }
 }
 
-private struct LCHomePhotoPicker: UIViewControllerRepresentable {
+struct LCHomePhotoPicker: UIViewControllerRepresentable {
     let picked: (NSItemProvider?) -> Void
 
     final class Coordinator: NSObject, PHPickerViewControllerDelegate {
@@ -209,6 +209,7 @@ struct LCHomeStyleSheet: View {
     var body: some View {
         NavigationView {
             Form {
+                Section { LCHomeHostLink() }
                 Section {
                     LCHomeWallpaper(theme: theme, image: photo.image, dim: dim)
                         .frame(height: 164)

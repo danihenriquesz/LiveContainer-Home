@@ -63,6 +63,7 @@ typedef NS_ENUM(NSInteger, MultitaskSpecified){
 - (void)setBundlePath:(NSString*)newBundlePath;
 - (NSMutableDictionary*)info;
 - (UIImage*)iconIsDarkIcon:(BOOL)isDarkIcon;
+- (nullable NSURL *)homeIconCacheDirectory NS_SWIFT_NAME(homeIconCacheDirectory());
 - (void)clearIconCache;
 - (NSString*)displayName;
 - (NSString*)bundlePath;

@@ -287,7 +287,7 @@ final class ShareExtensionViewModel: ObservableObject {
             isLocked: appInfo["isLocked"] as? Bool ?? false,
             isJITNeeded: appInfo["isJITNeeded"] as? Bool ?? false,
             containers: usableContainers,
-            iconURL: iconURL(for: appURL),
+            iconURL: iconURL(for: appURL, root: root, installed: appInfo["installationDate"] as? Date),
             lastLaunched: appInfo["lastLaunched"] as? Date,
             installationDate: appInfo["installationDate"] as? Date,
             isBuiltInSideStore: false
@@ -337,8 +337,16 @@ final class ShareExtensionViewModel: ObservableObject {
         return preferredIconURL(in: iconCacheURL)
     }
 
-    private func iconURL(for appURL: URL) -> URL? {
-        preferredIconURL(in: appURL)
+    private func iconURL(for appURL: URL, root: URL, installed: Date?) -> URL? {
+        // Only original artwork is shared. Old installations may still have
+        // a thumbnail in the guest bundle, which we can read in place.
+        let cache = root.appendingPathComponent(".LCOriginalIcons", isDirectory: true)
+            .appendingPathComponent(appURL.lastPathComponent, isDirectory: true)
+        if let file = preferredIconURL(in: cache) {
+            let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+            if (modified ?? .distantPast) >= (installed ?? .distantPast) { return file }
+        }
+        return preferredIconURL(in: appURL)
     }
 
     private func preferredIconURL(in directory: URL) -> URL? {

@@ -97,7 +97,7 @@ final class LCHomeIcon: LCHomeDragControl {
     }
 
     func update(model: LCAppModel, dark: Bool, multitask: Bool) {
-        image.image = model.appInfo.iconIsDarkIcon(dark) ?? UIImage(systemName: "app.fill")
+        image.image = model.homeIcon(dark)
         isEnabled = !model.isAppRunning && !model.isSigningInProgress
         badge.isHidden = !model.uiIsLocked || model.isSigningInProgress
         windows.isHidden = !multitask || model.isSigningInProgress
@@ -105,7 +105,7 @@ final class LCHomeIcon: LCHomeDragControl {
         progress.isHidden = shade.isHidden
         progress.strokeEnd = max(0.025, min(1, CGFloat(model.signProgress)))
         accessibilityTraits = isEnabled ? .button : [.button, .notEnabled]
-        accessibilityLabel = model.displayName
+        accessibilityLabel = model.homeName
         accessibilityHint = "lc.home.press".loc
         if model.isSigningInProgress {
             accessibilityValue = NumberFormatter.localizedString(from: NSNumber(value: model.signProgress), number: .percent)

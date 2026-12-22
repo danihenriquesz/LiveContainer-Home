@@ -85,6 +85,18 @@ class LCAppSortManager: ObservableObject {
     init() {
         self.customSortOrder = LCUtils.appGroupUserDefault.array(forKey: "LCCustomSortOrder") as? [String] ?? []
         
+        // Re-evaluate the visible search results and alphabetical orders after
+        // a cosmetic edit. No launch identifiers or saved manual order change.
+        LCHomeLooks.shared.$revision.dropFirst()
+            .sink { [weak self] _ in
+                guard let self else { return }
+                let model = DataManager.shared.model
+                self.sortedApps = self.getSortedApps(model.apps, sortType: self.appSortType, customSortOrder: self.customSortOrder)
+                if model.isHiddenAppUnlocked {
+                    self.sortedHiddenApps = self.getSortedApps(model.hiddenApps, sortType: self.appSortType, customSortOrder: self.customSortOrder)
+                }
+            }
+            .store(in: &cancellables)
         DataManager.shared.model.$apps
             .sink { newValue in
                 self.sortedApps = self.getSortedApps(newValue, sortType: self.appSortType, customSortOrder: self.customSortOrder)
@@ -139,10 +151,10 @@ class LCAppSortManager: ObservableObject {
         case .defaultOrder:
             return appList
         case .alphabetical:
-            return appList.sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
+            return appList.sorted { $0.homeName.localizedStandardCompare($1.homeName) == .orderedAscending }
             
         case .reverseAlphabetical:
-            return appList.sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedDescending }
+            return appList.sorted { $0.homeName.localizedStandardCompare($1.homeName) == .orderedDescending }
             
         case .lastLaunched:
             let appsWithLaunchDate = appList.compactMap { app -> (LCAppModel, Date)? in
@@ -178,7 +190,7 @@ class LCAppSortManager: ObservableObject {
     
     private func sortByCustomOrder(_ appList: [LCAppModel], customSortOrder: [String]) -> [LCAppModel] {
         if customSortOrder.isEmpty {
-            return appList.sorted { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
+            return appList.sorted { $0.homeName.localizedStandardCompare($1.homeName) == .orderedAscending }
         }
         
         var sortedApps: [LCAppModel] = []
@@ -190,7 +202,7 @@ class LCAppSortManager: ObservableObject {
             }
         }
         
-        remainingApps.sort { $0.appInfo.displayName().localizedStandardCompare($1.appInfo.displayName()) == .orderedAscending }
+        remainingApps.sort { $0.homeName.localizedStandardCompare($1.homeName) == .orderedAscending }
         sortedApps.append(contentsOf: remainingApps)
         
         return sortedApps

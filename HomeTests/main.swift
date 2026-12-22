@@ -399,3 +399,75 @@ let largeScreen = LCHomeLayout(width: 351, height: 632, large: false, names: tru
 let rotatedPage = small.pageKeepingFirstItem(1, previousCapacity: largeScreen.capacity, count: allIDs.count)
 precondition(small.slice(allIDs, page: rotatedPage).contains(allIDs[largeScreen.capacity]))
 print("OK: fixed folder frames from 2 to 45 icons, three columns, paged order and rotation anchoring")
+
+// Exercise the same Foundation implementation as the iOS app, using a fresh
+// host directory and byte-for-byte snapshots of a separate guest app.
+func appearanceChecks() throws {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? fm.removeItem(at: base) }
+    let root = base.appendingPathComponent("Library/Application Support")
+    let guest = base.appendingPathComponent("Documents/Applications/Sample.app")
+    let container = base.appendingPathComponent("Documents/Data/Application/Instance")
+    try fm.createDirectory(at: guest, withIntermediateDirectories: true)
+    try fm.createDirectory(at: container, withIntermediateDirectories: true)
+    for file in ["Info.plist", "LCAppInfo.plist", "Sample", "LCAppIconLight.png", "LCAppIconDark.png"] {
+        try Data(UUID().uuidString.utf8).write(to: guest.appendingPathComponent(file))
+    }
+    try Data("draft".utf8).write(to: container.appendingPathComponent("note"))
+    func snapshot(_ dir: URL) throws -> [String: Data] {
+        let files = try fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        return try Dictionary(uniqueKeysWithValues: files.map { ($0.lastPathComponent, try Data(contentsOf: $0)) })
+    }
+    let before = try snapshot(guest)
+    let documents = try snapshot(container)
+    let store = LCHomeAppearanceStore(root: root)
+    let a = LCHomeAppearance.key(bundleID: "org.test", path: "Sample.app", shared: false)!
+    let b = LCHomeAppearance.key(bundleID: "org.test", path: "Sample_2.app", shared: false)!
+    let c = LCHomeAppearance.key(bundleID: "org.test", path: "Sample.app", shared: true)!
+    precondition(LCHomeAppearance.key(bundleID: "org.test", path: nil, shared: true) == nil)
+    precondition(LCHomeAppearance.alias("\n   ", original: "Photo") == nil)
+    precondition(LCHomeAppearance.alias(" Photo ", original: "Photo") == nil)
+    precondition(LCHomeAppearance.alias(" Férias 👩‍💻 ", original: "Photo") == "Férias 👩‍💻")
+    precondition(LCHomeAppearance.alias(String(repeating: "🍇", count: 71), original: "A")?.count == 60)
+    let bytes = Data([1, 2, 3])
+    try store.save(key: a, name: "Férias", icon: .png(bytes))
+    let icon = store[a].icon!
+    precondition(store.imageData(icon) == bytes && store[b] == LCHomeAppearance() && store[c] == LCHomeAppearance())
+    try store.save(key: b, name: "../../Other", icon: .original)
+    try store.save(key: a, name: nil, icon: .keep)
+    let reload = LCHomeAppearanceStore(root: root)
+    precondition(reload[a].name == nil && reload[a].icon == icon && reload[b].name == "../../Other")
+    try reload.move(from: a, to: c)
+    precondition(reload[a] == LCHomeAppearance() && reload[c].icon == icon && reload.imageData(icon) == bytes)
+    do {
+        try reload.save(key: c, name: "invalid", icon: .png(Data()))
+        preconditionFailure("Accepted an invalid empty image")
+    } catch { precondition(reload[c].name == nil && reload[c].icon == icon) }
+    try reload.save(key: c, name: "Work", icon: .png(Data([4, 5])))
+    let updated = reload[c].icon!
+    precondition(updated != icon && reload.imageData(icon) == nil)
+    try reload.save(key: c, name: "Work", icon: .original)
+    precondition(reload.imageData(updated) == nil && reload[c].name == "Work")
+    try reload.save(key: c, name: nil, icon: .original)
+    precondition(LCHomeAppearanceStore(root: root)[c] == LCHomeAppearance())
+    let folder = root.appendingPathComponent("LCHomeAppearance.v1")
+    let index = folder.appendingPathComponent("index.plist")
+    let entries = try fm.contentsOfDirectory(atPath: folder.path)
+    precondition(entries == ["index.plist"])
+    try Data("invalid".utf8).write(to: index)
+    let bad = LCHomeAppearanceStore(root: root)
+    precondition(bad[b] == LCHomeAppearance())
+    do {
+        try bad.save(key: b, name: "Lost", icon: .keep)
+        preconditionFailure("Corrupt manifest was overwritten")
+    } catch {
+        let unchanged = try Data(contentsOf: index)
+        precondition(unchanged == Data("invalid".utf8))
+    }
+    let after = try snapshot(guest)
+    let afterDocuments = try snapshot(container)
+    precondition(before == after && afterDocuments == documents)
+    print("OK: appearance persistence, duplicate installs, local/shared moves, reset, invalid data and unchanged guest files")
+}
+try appearanceChecks()
