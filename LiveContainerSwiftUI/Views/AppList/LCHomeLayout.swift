@@ -22,6 +22,10 @@ struct LCHomeLayout {
         rowHeight = max(minimum, min(minimum + 24, floor(height / CGFloat(count))))
     }
 
+    func pageKeepingFirstItem(_ page: Int, previousCapacity: Int, count: Int) -> Int {
+        min(max(0, page) * max(1, previousCapacity) / capacity, pages(for: count) - 1)
+    }
+
     func pages(for count: Int) -> Int {
         max(1, (max(0, count) + capacity - 1) / capacity)
     }
@@ -69,18 +73,114 @@ struct LCHomeFolder: Codable, Equatable, Identifiable {
     var members: [String]
 }
 
+// Folder geometry depends only on the available display, never on a draft
+// name or the number of app icons. A short landscape window uses fewer rows.
+struct LCHomeFolderMetrics {
+    let width: CGFloat
+    let height: CGFloat
+    let side: CGFloat
+    let top: CGFloat
+    let titleY: CGFloat
+    let titleHeight: CGFloat
+    let rows: Int
+    let rowHeight: CGFloat
+    let columns: Int
+    var capacity: Int { rows * columns }
+    var horizontalPadding: CGFloat { width * 0.052 }
+    var verticalPadding: CGFloat { min(width * 0.105, max(8, rowHeight * 0.34)) }
+
+    init(size: CGSize, safeTop: CGFloat = 0, safeBottom: CGFloat = 0) {
+        let w = max(0, size.width)
+        let h = max(0, size.height)
+        let short = h < 485
+        let box = min(410, w * (w < 365 ? 0.84 : 0.77), max(180, h * 0.76))
+        width = box
+        columns = box < 202 ? 2 : 3
+        titleHeight = min(short ? 44 : 58, max(42, box / 6))
+        let maxHeight = max(1, h - titleHeight - (short ? 24 : 56))
+        let available = min(box * 1.095, maxHeight)
+        rows = available >= 268 ? 3 : (available >= 192 ? 2 : 1)
+        height = available
+        rowHeight = (available - min(box * 0.105, available * 0.11) - 21) / CGFloat(rows)
+        side = max(32, min(76, box * 0.194, rowHeight - 23))
+        // Restore optical centering on phones with an asymmetric safe area.
+        let center = h / 2 + (safeBottom - safeTop) / 2
+        top = max(titleHeight + (short ? 12 : 32), min(h - available - 6, center - available / 2))
+        let preferred = 0.185 * (h + safeTop + safeBottom) - safeTop
+        titleY = max(titleHeight / 2 + 3, min(top - titleHeight / 2 - 6, max(preferred, top * 0.46)))
+    }
+
+    func pages(for count: Int) -> Int { max(1, (count + capacity - 1) / capacity) }
+    func slice<T>(_ apps: [T], page: Int) -> ArraySlice<T> {
+        apps.dropFirst(max(0, page) * capacity).prefix(capacity)
+    }
+}
+
+enum LCHomeZone: Equatable {
+    case grid, dock, folder(String)
+}
+enum LCHomeEdge: Equatable { case before, after, at }
+enum LCHomeDrop: Equatable {
+    case group(String)
+    case move(LCHomeZone, String?, LCHomeEdge)
+    case takeOut(String)
+
+    // The middle of an icon groups two apps. The sides provide insertion
+    // targets. A folder is always moved, never nested in another folder.
+    static func resolve(source: String, from origin: LCHomeZone, onto target: String,
+                        in zone: LCHomeZone, fraction: CGFloat) -> Self? {
+        guard target != source else { return nil }
+        switch (origin, zone) {
+        case let (.folder(a), .folder(b)) where a == b: break
+        case (.folder, _), (_, .folder): return nil
+        default:
+            if !source.hasPrefix("folder/"), (0.23...0.77).contains(fraction) {
+                return .group(target)
+            }
+        }
+        let edge: LCHomeEdge = fraction < 0.23 ? .before : (fraction > 0.77 ? .after : .at)
+        return .move(zone, target, edge)
+    }
+}
+
+// Decode once per load. A single value is published per completed gesture.
+struct LCHomeSavedLayout: Equatable {
+    var folders: [LCHomeFolder]
+    var pins: [String]
+    var order: [String]
+
+    init(folders: [LCHomeFolder], pins: [String], order: [String]) {
+        self.folders = folders
+        self.pins = pins
+        self.order = order
+    }
+
+    init(folders: String, pins: String, order: String = "[]") {
+        let decoder = JSONDecoder()
+        self.folders = (try? decoder.decode([LCHomeFolder].self, from: Data(folders.utf8))) ?? []
+        self.pins = (try? decoder.decode([String].self, from: Data(pins.utf8))) ?? []
+        self.order = (try? decoder.decode([String].self, from: Data(order.utf8))) ?? []
+    }
+}
+
 struct LCHomePlacement: Equatable {
     private let visible: Set<String>
     private(set) var folders: [LCHomeFolder] = []
     private(set) var pins: [String] = []
 
-    init(visible: Set<String>, savedFolders: String, savedPins: String) {
+    private(set) var order: [String] = []
+    var saved: LCHomeSavedLayout { .init(folders: folders, pins: pins, order: order) }
+
+    init(visible: Set<String>, savedFolders: String, savedPins: String, savedOrder: String = "[]") {
+        self.init(visible: visible, saved: .init(folders: savedFolders, pins: savedPins, order: savedOrder))
+    }
+
+    init(visible: Set<String>, saved: LCHomeSavedLayout) {
         self.visible = visible
-        let saved = (try? JSONDecoder().decode([LCHomeFolder].self, from: Data(savedFolders.utf8))) ?? []
         var used = Set<String>()
         var seen = Set<String>()
         var replacements: [String: String] = [:]
-        for var folder in saved {
+        for var folder in saved.folders {
             guard folder.id.hasPrefix("folder/"), !visible.contains(folder.id),
                   seen.insert(folder.id).inserted else { continue }
             var within = Set<String>()
@@ -93,11 +193,15 @@ struct LCHomePlacement: Equatable {
             folders.append(folder)
         }
         let roots = visible.subtracting(used).union(folders.map(\.id))
-        let decoded = LCHomeDock.decode(savedPins, visible: roots.union(replacements.keys))
-        for id in decoded {
-            let item = replacements[id] ?? id
-            if roots.contains(item), !pins.contains(item) { pins.append(item) }
+        func clean(_ ids: [String]) -> [String] {
+            var seen = Set<String>()
+            return ids.compactMap { id in
+                let item = replacements[id] ?? id
+                return roots.contains(item) && seen.insert(item).inserted ? item : nil
+            }
         }
+        pins = Array(clean(saved.pins).prefix(LCHomeDock.limit))
+        order = clean(saved.order)
     }
 
     var encoded: String {
@@ -115,12 +219,14 @@ struct LCHomePlacement: Equatable {
         guard source != target, visible.contains(source), containing(source) == nil else { return }
         if let index = folders.firstIndex(where: { $0.id == target }) {
             folders[index].members.append(source)
+            order.removeAll { $0 == source }
             pins.removeAll { $0 == source }
         } else if visible.contains(target), containing(target) == nil {
             let id = "folder/" + UUID().uuidString
             folders.append(LCHomeFolder(id: id, name: defaultName, members: [target, source]))
             pins.removeAll { $0 == source }
             pins = pins.map { $0 == target ? id : $0 }
+            order = order.filter { $0 != source }.map { $0 == target ? id : $0 }
         }
     }
 
@@ -131,16 +237,60 @@ struct LCHomePlacement: Equatable {
     }
 
     mutating func dissolve(_ id: String) {
-        folders.removeAll { $0.id == id }
+        guard let index = folders.firstIndex(where: { $0.id == id }) else { return }
+        let members = folders.remove(at: index).members
+        if let position = order.firstIndex(of: id) {
+            order.replaceSubrange(position...position, with: members)
+        }
         pins.removeAll { $0 == id }
     }
 
     mutating func takeOut(_ app: String) {
         guard let i = folders.firstIndex(where: { $0.members.contains(app) }) else { return }
+        if let position = order.firstIndex(of: folders[i].id) {
+            order.insert(app, at: position + 1)
+        }
         folders[i].members.removeAll { $0 == app }
         if folders[i].members.count == 1, let last = folders[i].members.first {
             let id = folders.remove(at: i).id
             pins = pins.map { $0 == id ? last : $0 }
+            order = order.map { $0 == id ? last : $0 }
+        }
+    }
+
+    private static func inserting(_ source: String, into ids: [String], near target: String?, edge: LCHomeEdge) -> [String] {
+        guard target != source else { return ids }
+        var result = ids.filter { $0 != source }
+        if let target {
+            guard let index = result.firstIndex(of: target) else { return ids }
+            let position = edge == .at ? (ids.firstIndex(of: target) ?? index) : index + (edge == .after ? 1 : 0)
+            result.insert(source, at: min(position, result.count))
+        } else {
+            result.append(source)
+        }
+        return result
+    }
+
+    mutating func move(_ source: String, to zone: LCHomeZone, near target: String?,
+                       edge: LCHomeEdge, roots: [String], showDock: Bool = true) {
+        guard source != target else { return }
+        switch zone {
+        case .folder(let id):
+            guard let i = folders.firstIndex(where: { $0.id == id }),
+                  folders[i].members.contains(source) else { return }
+            let members = folders[i].members
+            let moved = Self.inserting(source, into: members, near: target, edge: edge)
+            guard members != moved else { return }
+            // The folder must not jump to the new first member's old position.
+            if members.first != moved.first { order = roots }
+            folders[i].members = moved
+        case .grid:
+            guard roots.contains(source), target.map({ roots.contains($0) }) ?? true else { return }
+            if showDock { pins.removeAll { $0 == source } }
+            order = Self.inserting(source, into: roots, near: target, edge: edge)
+        case .dock:
+            guard showDock, roots.contains(source), pins.contains(source) || pins.count < LCHomeDock.limit else { return }
+            pins = Self.inserting(source, into: pins, near: target, edge: edge)
         }
     }
 
@@ -173,16 +323,23 @@ struct LCHomeContent<Model> {
     let dock: [Tile]
     let grid: [Tile]
     let groups: [String: Tile]
+    let roots: [String]
 
     init(_ models: [Model], saved: String, query: String, searching: Bool, showDock: Bool = true,
          folders: String = "[]", visibleID: (Model) -> String?, matches: (Model, String) -> Bool) {
+        self.init(models, layout: .init(folders: folders, pins: saved), query: query, searching: searching,
+                  showDock: showDock, visibleID: visibleID, matches: matches)
+    }
+
+    init(_ models: [Model], layout: LCHomeSavedLayout, query: String, searching: Bool, showDock: Bool = true,
+         visibleID: (Model) -> String?, matches: (Model, String) -> Bool) {
         var ids = Set<String>()
         let apps: [Item] = models.compactMap { app in
             guard let id = visibleID(app), ids.insert(id).inserted else { return nil }
             return Item(model: app, id: id)
         }
         visible = apps
-        let state = LCHomePlacement(visible: ids, savedFolders: folders, savedPins: saved)
+        let state = LCHomePlacement(visible: ids, saved: layout)
         placement = state
         let index = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
         var byFolder: [String: Tile] = [:]
@@ -192,18 +349,23 @@ struct LCHomeContent<Model> {
             for member in folder.members { parents[member] = folder.id }
         }
         groups = byFolder
+        var rootIDs = state.order
+        var assigned = Set(rootIDs)
+        for app in apps {
+            let id = parents[app.id] ?? app.id
+            if let parent = parents[app.id], case let .folder(folder, _)? = byFolder[parent],
+               folder.members.first != app.id { continue }
+            if assigned.insert(id).inserted { rootIDs.append(id) }
+        }
+        roots = rootIDs
         dock = showDock ? state.pins.compactMap { byFolder[$0] ?? index[$0].map(Tile.app) } : []
         if searching {
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
             grid = apps.filter { term.isEmpty || matches($0.model, term) }.map(Tile.app)
         } else {
-            grid = apps.compactMap { app in
-                let id = parents[app.id] ?? app.id
+            grid = rootIDs.compactMap { id in
                 if showDock && state.pins.contains(id) { return nil }
-                if case let .folder(folder, _)? = byFolder[id] {
-                    return folder.members.first == app.id ? byFolder[id] : nil
-                }
-                return .app(app)
+                return byFolder[id] ?? index[id].map(Tile.app)
             }
         }
     }

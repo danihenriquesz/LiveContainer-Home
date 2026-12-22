@@ -39,26 +39,8 @@ final class LCMultitaskBadge: UIView {
 
 // The existing banner controller owns the tap, authentication, window
 // restoration and context menu. This control only draws its compact face.
-final class LCHomeIcon: UIControl {
-    private var drag: UIDragInteraction?
-    private var drop: UIDropInteraction?
-    var site: LCHomeDragSite? {
-        didSet {
-            if oldValue?.owner === site?.owner { return }
-            if let drag { removeInteraction(drag) }
-            if let drop { removeInteraction(drop) }
-            drag = nil
-            drop = nil
-            guard let site else { return }
-            let source = UIDragInteraction(delegate: site.owner)
-            source.isEnabled = true
-            let target = UIDropInteraction(delegate: site.owner)
-            addInteraction(source)
-            addInteraction(target)
-            drag = source
-            drop = target
-        }
-    }
+final class LCHomeIcon: LCHomeDragControl {
+    override func artwork() -> UIImage { image.image ?? super.artwork() }
 
     private let image = UIImageView()
     private let badge = UIImageView(image: UIImage(systemName: "lock.circle.fill"))
