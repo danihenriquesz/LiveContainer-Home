@@ -61,30 +61,150 @@ struct LCHomeItem<Model>: Identifiable {
     let id: String
 }
 
+// A folder owns references to installations, never paths to their data containers.
+// Its first member anchors the folder to the drop target in the user's sort order.
+struct LCHomeFolder: Codable, Equatable, Identifiable {
+    let id: String
+    var name: String
+    var members: [String]
+}
+
+struct LCHomePlacement: Equatable {
+    private let visible: Set<String>
+    private(set) var folders: [LCHomeFolder] = []
+    private(set) var pins: [String] = []
+
+    init(visible: Set<String>, savedFolders: String, savedPins: String) {
+        self.visible = visible
+        let saved = (try? JSONDecoder().decode([LCHomeFolder].self, from: Data(savedFolders.utf8))) ?? []
+        var used = Set<String>()
+        var seen = Set<String>()
+        var replacements: [String: String] = [:]
+        for var folder in saved {
+            guard folder.id.hasPrefix("folder/"), !visible.contains(folder.id),
+                  seen.insert(folder.id).inserted else { continue }
+            var within = Set<String>()
+            folder.members = folder.members.filter { visible.contains($0) && !used.contains($0) && within.insert($0).inserted }
+            if folder.members.count < 2 {
+                replacements[folder.id] = folder.members.first
+                continue
+            }
+            used.formUnion(folder.members)
+            folders.append(folder)
+        }
+        let roots = visible.subtracting(used).union(folders.map(\.id))
+        let decoded = LCHomeDock.decode(savedPins, visible: roots.union(replacements.keys))
+        for id in decoded {
+            let item = replacements[id] ?? id
+            if roots.contains(item), !pins.contains(item) { pins.append(item) }
+        }
+    }
+
+    var encoded: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let data = try? encoder.encode(folders) else { return "[]" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    func containing(_ app: String) -> LCHomeFolder? {
+        folders.first { $0.members.contains(app) }
+    }
+
+    mutating func group(_ source: String, onto target: String, defaultName: String) {
+        guard source != target, visible.contains(source), containing(source) == nil else { return }
+        if let index = folders.firstIndex(where: { $0.id == target }) {
+            folders[index].members.append(source)
+            pins.removeAll { $0 == source }
+        } else if visible.contains(target), containing(target) == nil {
+            let id = "folder/" + UUID().uuidString
+            folders.append(LCHomeFolder(id: id, name: defaultName, members: [target, source]))
+            pins.removeAll { $0 == source }
+            pins = pins.map { $0 == target ? id : $0 }
+        }
+    }
+
+    mutating func rename(_ folder: String, to title: String) {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = folders.firstIndex(where: { $0.id == folder }) else { return }
+        folders[index].name = String(name.prefix(40))
+    }
+
+    mutating func dissolve(_ id: String) {
+        folders.removeAll { $0.id == id }
+        pins.removeAll { $0 == id }
+    }
+
+    mutating func takeOut(_ app: String) {
+        guard let i = folders.firstIndex(where: { $0.members.contains(app) }) else { return }
+        folders[i].members.removeAll { $0 == app }
+        if folders[i].members.count == 1, let last = folders[i].members.first {
+            let id = folders.remove(at: i).id
+            pins = pins.map { $0 == id ? last : $0 }
+        }
+    }
+
+    mutating func togglePin(_ id: String) {
+        guard visible.contains(id) || folders.contains(where: { $0.id == id }),
+              pins.contains(id) || pins.count < LCHomeDock.limit else { return }
+        takeOut(id)
+        pins = LCHomeDock.toggling(id, in: pins)
+    }
+}
+
+enum LCHomeTile<Model>: Identifiable {
+    case app(LCHomeItem<Model>)
+    case folder(LCHomeFolder, [LCHomeItem<Model>])
+
+    var id: String {
+        switch self {
+        case .app(let item): return item.id
+        case .folder(let folder, _): return folder.id
+        }
+    }
+}
+
 struct LCHomeContent<Model> {
     typealias Item = LCHomeItem<Model>
+    typealias Tile = LCHomeTile<Model>
     let visible: [Item]
-    let pins: [String]
-    let dock: [Item]
-    let grid: [Item]
+    let placement: LCHomePlacement
+    var pins: [String] { placement.pins }
+    let dock: [Tile]
+    let grid: [Tile]
+    let groups: [String: Tile]
 
     init(_ models: [Model], saved: String, query: String, searching: Bool, showDock: Bool = true,
-         visibleID: (Model) -> String?, matches: (Model, String) -> Bool) {
+         folders: String = "[]", visibleID: (Model) -> String?, matches: (Model, String) -> Bool) {
+        var ids = Set<String>()
         let apps: [Item] = models.compactMap { app in
-            guard let id = visibleID(app) else { return nil }
+            guard let id = visibleID(app), ids.insert(id).inserted else { return nil }
             return Item(model: app, id: id)
         }
-        let pinned = LCHomeDock.decode(saved, visible: Set(apps.map(\.id)))
         visible = apps
-        pins = pinned
-        dock = showDock ? pinned.compactMap { id in apps.first { $0.id == id } } : []
+        let state = LCHomePlacement(visible: ids, savedFolders: folders, savedPins: saved)
+        placement = state
+        let index = Dictionary(uniqueKeysWithValues: apps.map { ($0.id, $0) })
+        var byFolder: [String: Tile] = [:]
+        var parents: [String: String] = [:]
+        for folder in state.folders {
+            byFolder[folder.id] = .folder(folder, folder.members.compactMap { index[$0] })
+            for member in folder.members { parents[member] = folder.id }
+        }
+        groups = byFolder
+        dock = showDock ? state.pins.compactMap { byFolder[$0] ?? index[$0].map(Tile.app) } : []
         if searching {
             let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            grid = apps.filter { term.isEmpty || matches($0.model, term) }
-        } else if !showDock {
-            grid = apps
+            grid = apps.filter { term.isEmpty || matches($0.model, term) }.map(Tile.app)
         } else {
-            grid = apps.filter { !pinned.contains($0.id) }
+            grid = apps.compactMap { app in
+                let id = parents[app.id] ?? app.id
+                if showDock && state.pins.contains(id) { return nil }
+                if case let .folder(folder, _)? = byFolder[id] {
+                    return folder.members.first == app.id ? byFolder[id] : nil
+                }
+                return .app(app)
+            }
         }
     }
 }

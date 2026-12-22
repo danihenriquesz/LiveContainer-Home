@@ -1,0 +1,43 @@
+name: Home folders and resume
+on:
+  push:
+    branches: [feature/home-folders]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          submodules: recursive
+      - name: Reference tests on Home 1.1.2
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" b720869ae9c8f41422ce717b08591fcce0399e93
+          bash "$RUNNER_TEMP/base/HomeTests/run.sh"
+      - name: Run tests and archive both iOS packages
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/home.log"
+          if ! bash HomeBuild/build.sh > "$log" 2>&1; then
+            grep -E 'error:|failed with|Undefined symbols|FAILED|Failure|Traceback' "$log" | cut -c1-550 | tail -50 || true
+            tail -35 "$log" | cut -c1-550
+            exit 1
+          fi
+          grep -E '^OK:|Verified both|SUCCEEDED|^Xcode|^Build version|LCHome.*warning:|AppSceneViewController.m.*warning:' "$log" | cut -c1-400 || true
+          cd dist
+          cat SHA256SUMS
+      - name: Upload test builds without creating a release
+        uses: actions/upload-artifact@v7
+        with:
+          name: LiveContainer-Home-Folders
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 5

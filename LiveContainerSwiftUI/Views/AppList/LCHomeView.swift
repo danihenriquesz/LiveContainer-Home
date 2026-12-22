@@ -53,6 +53,11 @@ struct LCHomeView: View {
     @AppStorage("LCHomeNames") private var names = true
     @AppStorage("LCHomeLarge") private var large = false
     @AppStorage("LCHomePins") private var pins = "[]"
+    @AppStorage("LCHomeFolders.v1") private var folders = "[]"
+    @State private var openFolder: String?
+    @StateObject private var drag = LCHomeDrag()
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var styleOpen = false
     @AppStorage("LCHomeShowDock") private var showDock = true
     @State private var page = 0
@@ -65,9 +70,9 @@ struct LCHomeView: View {
     var body: some View {
         // Only the classic list handles hidden apps and its existing unlock flow.
         let apps = LCHomeContent(sorter.sortedApps, saved: pins, query: query, searching: searching, showDock: showDock,
-            visibleID: { app in
+            folders: folders, visibleID: { app in
                 guard !app.uiIsHidden, !app.appInfo.isHidden else { return nil }
-                let key = sorter.getUniqueIdentifier(for: app) ?? String(describing: ObjectIdentifier(app))
+                let key = sorter.getUniqueIdentifier(for: app) ?? app.appInfo.relativeBundlePath ?? app.bundleIdentifier
                 return (app.uiIsShared ? "shared/" : "local/") + key
             },
             matches: { app, term in
@@ -105,6 +110,18 @@ struct LCHomeView: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .background(LCHomeWallpaper(theme: theme, image: photo.image, dim: dim).ignoresSafeArea())
+        .allowsHitTesting(openFolder == nil)
+        .accessibilityHidden(openFolder != nil)
+        .overlay {
+            if let id = openFolder, case let .folder(folder, members)? = apps.groups[id] {
+                folderPanel(folder, members: members, apps: apps)
+                    .id(id).transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.96)))
+            }
+        }
+        .onChange(of: phase) { phase in
+            if phase != .active { drag.cancel() }
+        }
+        .onDisappear { drag.cancel() }
         .sheet(isPresented: $styleOpen) {
             LCHomeStyleSheet(photo: photo, theme: $theme, dim: $dim, names: $names, large: $large, showDock: $showDock)
         }
@@ -112,11 +129,11 @@ struct LCHomeView: View {
         .onChange(of: query) { _ in page = 0 }
         .onChange(of: showDock) { _ in page = 0 }
         .onChange(of: apps.visible.map(\.id)) { _ in
-            let normalized = LCHomeDock.encode(apps.pins)
-            if normalized != pins { pins = normalized }
+            if let id = openFolder, apps.groups[id] == nil { openFolder = nil }
+            if !apps.visible.isEmpty { save(apps.placement) }
         }
         .onChange(of: shared.selectedTab) { tab in
-            if tab != .apps { closeSearch() }
+            if tab != .apps { openFolder = nil; closeSearch() }
         }
     }
 
@@ -127,7 +144,7 @@ struct LCHomeView: View {
             ForEach(0..<count, id: \.self) { i in
                 let tiles = LazyVGrid(columns: columns, alignment: .center, spacing: 0) {
                     ForEach(layout.slice(apps.grid, page: i)) { app in
-                        tile(app, pins: apps.pins, size: layout.icon, showName: names || searching)
+                        tile(app, apps: apps, size: layout.icon, showName: names || searching, pages: count)
                             .frame(height: layout.rowHeight, alignment: .top)
                     }
                 }
@@ -171,10 +188,75 @@ struct LCHomeView: View {
         }
     }
 
-    private func tile(_ app: LCHomeItem<LCAppModel>, pins current: [String], size: CGFloat, showName: Bool) -> some View {
-        let pinned = current.contains(app.id)
-        let pin = LCHomePin(showDock: showDock, pinned: pinned, enabled: pinned || current.count < LCHomeDock.limit) {
-            pins = LCHomeDock.encode(LCHomeDock.toggling(app.id, in: current))
+    private typealias Content = LCHomeContent<LCAppModel>
+    private typealias Item = LCHomeItem<LCAppModel>
+
+    private func save(_ value: LCHomePlacement) {
+        let savedPins = LCHomeDock.encode(value.pins)
+        let savedFolders = value.encoded
+        if folders != savedFolders { folders = savedFolders }
+        if pins != savedPins { pins = savedPins }
+        if let id = openFolder, !value.folders.contains(where: { $0.id == id }) {
+            openFolder = nil
+        }
+    }
+
+    private func change(_ apps: Content, _ edit: (inout LCHomePlacement) -> Void) {
+        var next = LCHomePlacement(visible: Set(apps.visible.map(\.id)), savedFolders: folders, savedPins: pins)
+        edit(&next)
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { save(next) }
+    }
+
+    private func drop(_ source: String, on target: String, apps: Content) {
+        guard !searching, openFolder == nil else { return }
+        change(apps) { state in
+            let names = Set(state.folders.map(\.name))
+            let base = LCHomeFolderText.newFolder
+            var candidate = base
+            var n = 1
+            while names.contains(candidate) {
+                n += 1
+                candidate = "\(base) \(n)"
+            }
+            state.group(source, onto: target, defaultName: candidate)
+        }
+    }
+
+    @ViewBuilder private func tile(_ entry: Content.Tile, apps: Content, size: CGFloat,
+                                   showName: Bool, pages: Int = 1) -> some View {
+        switch entry {
+        case .app(let item):
+            appTile(item, apps: apps, size: size, showName: showName, pages: pages)
+        case .folder(let folder, let members):
+            VStack(spacing: 5) {
+                LCHomeFolderPreview(members: members, size: size)
+                    .shadow(color: .black.opacity(0.17), radius: 4, y: 2)
+                    .overlay(LCHomeDropSurface(drag: drag, label: "\(LCHomeFolderText.folder), \(folder.name), \(members.count)",
+                        tap: {
+                            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.18)) { openFolder = folder.id }
+                        }, receive: { source in drop(source, on: folder.id, apps: apps) }))
+                if showName { caption(folder.name) }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func appTile(_ app: Item, apps: Content, size: CGFloat, showName: Bool,
+                         pages: Int = 1, inside: String? = nil) -> some View {
+        let pinned = apps.pins.contains(app.id)
+        let site = LCHomeDragSite(owner: drag, app: app.id, folder: inside, turnPage: { step in
+            guard pages > 1, !searching, openFolder == nil else { return }
+            withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.24)) {
+                page = max(0, min(pages - 1, page + step))
+            }
+        }, receive: { source in drop(source, on: app.id, apps: apps) })
+        let remove: (() -> Void)? = apps.placement.containing(app.id) == nil ? nil : {
+            change(apps) { $0.takeOut(app.id) }
+        }
+        let pin = LCHomePin(showDock: showDock, pinned: pinned,
+                            enabled: pinned || apps.pins.count < LCHomeDock.limit,
+                            site: searching ? nil : site, takeOut: remove) {
+            change(apps) { $0.togglePin(app.id) }
         }
         return VStack(spacing: 5) {
             LCAppBanner(appModel: app.model, delegate: delegate, homePin: pin)
@@ -183,6 +265,23 @@ struct LCHomeView: View {
             if showName { caption(app.model.displayName) }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func folderPanel(_ folder: LCHomeFolder, members: [Item], apps: Content) -> some View {
+        let pinned = apps.pins.contains(folder.id)
+        return LCHomeFolderPanel(folder: folder, members: members, drag: drag,
+            pinned: pinned, canPin: pinned || apps.pins.count < LCHomeDock.limit, showDock: showDock,
+            close: { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { openFolder = nil } },
+            rename: { name in change(apps) { $0.rename(folder.id, to: name) } },
+            ungroup: { change(apps) { $0.dissolve(folder.id) } },
+            pin: { change(apps) { $0.togglePin(folder.id) } },
+            takeOut: { app in
+                guard openFolder == folder.id, folder.members.contains(app) else { return }
+                change(apps) { $0.takeOut(app) }
+                openFolder = nil
+            }, tile: { item, size in
+                appTile(item, apps: apps, size: size, showName: true, inside: folder.id)
+            })
     }
 
     private func caption(_ title: String) -> some View {
@@ -204,7 +303,7 @@ struct LCHomeView: View {
         let titles = names && !compact
         return HStack(alignment: .top, spacing: 0) {
             ForEach(apps.dock) { app in
-                tile(app, pins: apps.pins, size: size, showName: titles)
+                tile(app, apps: apps, size: size, showName: titles)
             }
             ForEach(Array(slots.suffix(remaining)), id: \.self) { shortcut in
                 Button {

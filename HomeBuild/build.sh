@@ -13,8 +13,8 @@ for target in Payload tmp archive.xcarchive dist LiveContainer.ipa LiveContainer
 done
 bash HomeTests/run.sh
 xcodebuild -version
-xcodebuild archive -archivePath "$archive_path" -scheme "$scheme" \
-    -project LiveContainer.xcodeproj -sdk iphoneos -arch arm64 -configuration Release \
+xcodebuild clean archive -archivePath "$archive_path" -scheme "$scheme" \
+    -project LiveContainer.xcodeproj -destination 'generic/platform=iOS' -configuration Release \
     -onlyUsePackageVersionsFromResolvedFile
 # The upstream packaging script expects wget and Homebrew on macOS.
 if ! command -v wget >/dev/null; then brew install wget; fi

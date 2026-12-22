@@ -171,3 +171,72 @@ func verifyLocalProfiles() throws {
     print("OK: 27 profiles, XML and binary settings, reset, app isolation, conflicts and corrupt input")
 }
 try verifyLocalProfiles()
+
+// The same display name, different installations, a shared copy and a hidden app.
+var arrangement = LCHomePlacement(visible: Set(full), savedFolders: "[]", savedPins: saved)
+arrangement.group(a, onto: b, defaultName: "Pasta")
+let folderID = arrangement.folders[0].id
+precondition(arrangement.folders[0].members == [b, a] && arrangement.pins == [folderID])
+arrangement.group(music, onto: folderID, defaultName: "Ignored")
+arrangement.rename(folderID, to: "   Jogos 🎲   ")
+let persisted = arrangement.encoded
+let restored = LCHomePlacement(visible: Set(full), savedFolders: persisted, savedPins: LCHomeDock.encode(arrangement.pins))
+precondition(restored == arrangement && restored.folders[0].name == "Jogos 🎲")
+arrangement.group(a, onto: a, defaultName: "No")
+arrangement.group(b, onto: c, defaultName: "No")
+arrangement.group(c, onto: music, defaultName: "No")
+arrangement.group(secret, onto: folderID, defaultName: "No")
+arrangement.group(folderID, onto: c, defaultName: "No")
+arrangement.rename(folderID, to: "  ")
+precondition(restored == arrangement)
+func folderContent(_ term: String? = nil, dock: Bool = true) -> LCHomeContent<Sample> {
+    LCHomeContent(catalog, saved: LCHomeDock.encode([folderID]), query: term ?? "", searching: term != nil,
+                  showDock: dock, folders: persisted,
+                  visibleID: { $0.hidden ? nil : $0.path }, matches: { $0.name.contains($1) })
+}
+precondition(folderContent().dock.map(\.id) == [folderID] && folderContent().grid.map(\.id) == [c])
+precondition(folderContent(dock: false).grid.map(\.id) == [folderID, c])
+precondition(folderContent("Foto").grid.map(\.id) == [a, b, c])
+precondition(folderContent("Private").grid.isEmpty)
+arrangement.takeOut(a)
+precondition(arrangement.folders[0].members == [b, music])
+arrangement.takeOut(b)
+precondition(arrangement.folders.isEmpty && arrangement.pins == [music])
+let reduced = LCHomePlacement(visible: [a,c], savedFolders: persisted, savedPins: LCHomeDock.encode([folderID]))
+precondition(reduced.folders.isEmpty && reduced.pins == [a])
+var ungroup = restored
+ungroup.dissolve(folderID)
+precondition(ungroup.pins.isEmpty && ungroup.folders.isEmpty)
+var repin = restored
+repin.togglePin(a)
+precondition(repin.containing(a) == nil && repin.pins == [folderID,a])
+let corrupt = LCHomePlacement(visible: Set(full), savedFolders: "oops", savedPins: "[]")
+precondition(corrupt.folders.isEmpty)
+for offset in 0..<32 {
+    let ids = (0..<40).map { "local/" + String($0) }
+    var state = LCHomePlacement(visible: Set(ids), savedFolders: "[]", savedPins: "[]")
+    for step in 0..<120 {
+        let id = ids[(step * 7 + offset) % ids.count]
+        let target = ids[(step * 3 + 1) % ids.count]
+        switch step % 7 {
+        case 0,1,2: state.group(id, onto: target, defaultName: "Group")
+        case 3: state.togglePin(id)
+        case 4: state.takeOut(id)
+        case 5: if let folder = state.folders.first { state.group(id, onto: folder.id, defaultName: "A") }
+        default: if let folder = state.folders.last { state.dissolve(folder.id) }
+        }
+        let board = LCHomeContent(ids, saved: LCHomeDock.encode(state.pins), query: "", searching: false,
+                                  folders: state.encoded, visibleID: { $0 }, matches: { _, _ in true })
+        precondition(board.placement == state && board.dock.count <= 4)
+        let flattened = (board.grid + board.dock).flatMap { item -> [String] in
+            switch item {
+            case .app(let app): return [app.id]
+            case .folder(let folder, let apps):
+                precondition(folder.members.count >= 2 && folder.members == apps.map(\.id))
+                return folder.members
+            }
+        }
+        precondition(flattened.count == ids.count && Set(flattened) == Set(ids))
+    }
+}
+print("OK: 3840 folder operations, Dock, search, restore, rename, ungroup, hidden and duplicate apps")

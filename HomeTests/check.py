@@ -35,16 +35,18 @@ assert "LCDeviceModelIdentifier" in profiles and "LCDeviceModelIdentifier" in Pa
 print("OK: device profile identifiers match")
 
 views = Path("LiveContainerSwiftUI/Views")
-# This profile-only pre-release must preserve the tested 1.1.1 launcher.
+# Keep the untouched list and test the new launcher behavior in main.swift.
 navigation_111 = {
-    "LCTabView.swift": "00346adc9edf462cb9091f135ce01ebb038f70136cda4b6012e27db69d433b73",
-    "AppList/LCHomeView.swift": "e3d8971adc6156e9122141d4eeee3984836accbb06b0e2448ea447ba025f1392",
-    "AppList/LCHomeLayout.swift": "c7d25d1e2da2e89805a54742031524d0feb71cc16b4c03966c8d973965a08368",
     "AppList/LCAppListView.swift": "9f7cfb54d00b382f0f23a5f5bdb9ad9b0949876ab7a938c8501f9eb3764ffcb2",
 }
 for name, digest in navigation_111.items():
     assert hashlib.sha256((views / name).read_bytes()).hexdigest() == digest, name
-print("OK: Home 1.1.1 navigation files are byte-identical")
+print("OK: Classic list unchanged")
+folder_strings = json.loads((views / "AppList/HomeFolders.xcstrings").read_text())["strings"]
+for entry in folder_strings.values():
+    for locale in ("en", "pt-PT", "pt-BR"):
+        assert entry["localizations"][locale]["stringUnit"]["value"].strip()
+print("OK: folder strings in three languages")
 tabs = (views / "LCTabView.swift").read_text()
 home_view = (views / "AppList/LCHomeView.swift").read_text()
 assert "TabView(selection: $page)" in home_view and ".tabViewStyle(.page(" in home_view

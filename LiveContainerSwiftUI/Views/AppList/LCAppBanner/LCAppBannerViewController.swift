@@ -84,6 +84,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
 
     private func refreshView() {
         if let homeIcon {
+            homeIcon.site = homePin?.site
             homeIcon.update(model: configuration.model, dark: configuration.darkModeIcon, multitask: configuration.multitask)
             return
         }
@@ -186,6 +187,12 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
                     await self?.runApp(multitask: !shouldLaunchInMultitaskMode)
                 }
             })
+        }
+
+        if let takeOut = homePin?.takeOut {
+            sectionChildren.append(UIAction(
+                title: LCHomeFolderText.remove, image: UIImage(systemName: "folder.badge.minus")
+            ) { _ in takeOut() })
         }
 
         if let homePin, homePin.showDock {
