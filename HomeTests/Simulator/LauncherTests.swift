@@ -34,6 +34,20 @@ final class LauncherTests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: "home." + id).firstMatch
     }
 
+    // A short application-wide flick can finish before the first scroll
+    // frame on a cold simulator. Pan between rows for most of the page width.
+    func showLastPage() {
+        let y = (folder.frame.maxY + 22) / app.frame.height
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: y))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: y))
+        from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+        if !control("add").waitForExistence(timeout: 5), (control("search").value as? String) == "1 / 2" {
+            app.swipeLeft()
+        }
+        XCTAssertTrue(control("add").waitForExistence(timeout: 6))
+        XCTAssertEqual(control("search").value as? String, "2 / 2")
+    }
+
     func testDockAndPageControl() {
         start(["-footer"])
         let search = control("search")
@@ -50,10 +64,9 @@ final class LauncherTests: XCTestCase {
             XCTAssertFalse(item.exists && item.isHittable)
         }
         picture("FirstScreen")
-        app.swipeLeft()
+        showLastPage()
         let add = control("add")
         let more = control("more")
-        XCTAssertTrue(add.waitForExistence(timeout: 5))
         XCTAssertTrue(add.isHittable && more.isHittable)
         XCTAssertGreaterThan(add.frame.midY, tile(36).frame.midY)
         XCTAssertLessThan(add.frame.midX, more.frame.midX)
@@ -65,10 +78,19 @@ final class LauncherTests: XCTestCase {
         input.typeText("Garden")
         XCTAssertTrue(tile(2).waitForExistence(timeout: 4))
         XCTAssertFalse(add.exists)
+        picture("SearchResults")
         control("cancelSearch").tap()
         XCTAssertTrue(add.waitForExistence(timeout: 6))
         XCTAssertTrue(add.isHittable && more.isHittable)
 
+        XCTAssertEqual(search.value as? String, "2 / 2")
+    }
+
+    func testDropOnLastCommand() {
+        start(["-footer"])
+        showLastPage()
+        let add = control("add")
+        let more = control("more")
         // Drag past the last app. The commands must retain their slots.
         let first = add.frame
         let last = more.frame
@@ -82,7 +104,7 @@ final class LauncherTests: XCTestCase {
 
     func testLastPageMenus() {
         start(["-footer"])
-        app.swipeLeft()
+        showLastPage()
         for (command, label) in [("add", "Choose an IPA file"), ("more", "Full app list")] {
             let item = control(command)
             XCTAssertTrue(item.waitForExistence(timeout: 5))
