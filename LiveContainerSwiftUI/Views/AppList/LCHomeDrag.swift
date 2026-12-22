@@ -115,6 +115,13 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
 
     fileprivate let pages = NSHashTable<LCHomePageBounds>.weakObjects()
     private let controls = NSHashTable<LCHomeDragControl>.weakObjects()
+    private struct Slot {
+        let control: LCHomeDragControl
+        let frame: CGRect
+    }
+    private weak var measuredPage: LCHomePageBounds?
+    private var measuredFrame = CGRect.null
+    private var slots: [Slot] = []
     private lazy var destination = UIDropInteraction(delegate: self)
     private let feedback = UISelectionFeedbackGenerator()
     private let indicator = UIView()
@@ -125,8 +132,39 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
     private var turn: DispatchWorkItem?
     var isDragging: Bool { active != nil }
 
-    func register(_ icon: LCHomeDragControl) { controls.add(icon) }
-    func unregister(_ icon: LCHomeDragControl) { controls.remove(icon) }
+    func register(_ icon: LCHomeDragControl) {
+        controls.add(icon)
+        invalidateSlots()
+    }
+
+    func unregister(_ icon: LCHomeDragControl) {
+        controls.remove(icon)
+        invalidateSlots()
+    }
+
+    private func invalidateSlots() {
+        measuredPage = nil
+        slots.removeAll(keepingCapacity: true)
+    }
+
+    // Work in window coordinates once per page, not once per icon on every
+    // touch update. Rebuild when UIKit swaps pages or changes their bounds.
+    private func measure(_ area: LCHomePageBounds, in window: UIView) {
+        let rect = area.convert(area.bounds, to: window)
+        guard measuredPage !== area || measuredFrame != rect else { return }
+        measuredPage = area
+        measuredFrame = rect
+        slots = controls.allObjects.compactMap { icon -> Slot? in
+            guard icon.window === window, icon.site?.zone == area.zone, !icon.isHidden else { return nil }
+            let frame = icon.convert(icon.bounds, to: window)
+            guard !frame.isEmpty, rect.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
+            return Slot(control: icon, frame: frame)
+        }.sorted { a, b in
+            if a.frame.midY != b.frame.midY { return a.frame.midY < b.frame.midY }
+            return area.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                ? a.frame.midX > b.frame.midX : a.frame.midX < b.frame.midX
+        }
+    }
 
     func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
         guard active == nil, let icon = interaction.view as? LCHomeDragControl,
@@ -177,6 +215,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
         let work = DispatchWorkItem { [weak self, weak token] in
             guard let self, let token, self.active === token, self.edge == side else { return }
             self.highlight(nil)
+            self.invalidateSlots()
             token.site.turnPage(token.rtl ? -side : side)
         }
         turn = work
@@ -193,6 +232,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
         cancelTurn()
         highlight(nil)
         active = nil
+        invalidateSlots()
         destination.view?.removeInteraction(destination)
     }
 
@@ -233,17 +273,16 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
         }
 
         let zone = area.zone
-        let rect = area.convert(area.bounds, to: window)
+        measure(area, in: window)
         var nearest: LCHomeDragControl?
         var frame = CGRect.zero
         var best = CGFloat.infinity
-        for icon in controls.allObjects where icon.window === window && icon.site?.zone == zone && !icon.isHidden {
-            let bounds = icon.convert(icon.bounds, to: window)
-            guard rect.contains(CGPoint(x: bounds.midX, y: bounds.midY)),
-                  bounds.width > 0, abs(point.y - bounds.midY) <= bounds.height * 0.86 else { continue }
+        for slot in slots {
+            let bounds = slot.frame
+            guard abs(point.y - bounds.midY) <= bounds.height * 0.86 else { continue }
             let distance = abs(point.x - bounds.midX)
             if distance < best && distance <= bounds.width * 0.94 {
-                nearest = icon
+                nearest = slot.control
                 frame = bounds
                 best = distance
             }
@@ -258,15 +297,13 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
         guard (area.acceptsNew || zone == source.zone), source.id != area.last else { return nil }
         // Empty cells append on this page. Don't move a tile to the end of
         // the page simply because the finger stopped between two full rows.
-        let last = controls.allObjects.first {
-            $0.window === window && $0.site?.zone == zone && $0.site?.id == area.last
-        }
+        let last = slots.last { $0.control.site?.id == area.last }
         if let last {
-            let end = last.convert(last.bounds, to: window)
+            let end = last.frame
             guard point.y > end.maxY || (point.y >= end.minY && (token.rtl ? point.x < end.minX : point.x > end.maxX)) else { return nil }
             frame = end
         }
-        return Target(action: .move(zone, area.last, .after), frame: frame, control: last)
+        return Target(action: .move(zone, area.last, .after), frame: frame, control: last?.control)
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
@@ -275,8 +312,10 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
             highlight(nil)
             return UIDropProposal(operation: .cancel)
         }
-        highlight(target)
-        remember(target, for: token)
+        if lastAction != target.action || highlighted !== target.control {
+            highlight(target)
+            remember(target, for: token)
+        }
         return UIDropProposal(operation: .move)
     }
 
@@ -285,7 +324,19 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
     }
 
     private func remember(_ target: Target, for token: Token) {
-        let frame = target.frame
+        var frame = target.frame
+        // When an app disappears into a new folder, the cells after it
+        // shift one position. Land the preview on the final cell.
+        if let to = slots.firstIndex(where: { $0.control === target.control }),
+           let from = slots.firstIndex(where: { $0.control.site?.id == token.site.id }) {
+            switch target.action {
+            case .group where from < to, .move(_, _, .before) where from < to:
+                frame = slots[to - 1].frame
+            case .move(_, _, .after) where from > to:
+                frame = slots[to + 1].frame
+            default: break
+            }
+        }
         token.grouping = false
         token.landing = frame.isEmpty ? nil : CGPoint(x: frame.midX, y: frame.midY)
         if case .group = target.action {
@@ -310,6 +361,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
         cancelTurn()
         highlight(nil)
         active = nil
+        invalidateSlots()
         token.site.receive(token.site.id, target.action)
     }
 

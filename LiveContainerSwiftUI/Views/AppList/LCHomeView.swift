@@ -380,9 +380,11 @@ struct LCHomeView: View {
         let dockWidth = min(460, max(0, width - 24))
         let size = max(44, min(compact ? 46 : 60, floor((dockWidth - 24) / 4) - 7))
         let titles = names && !compact
+        let capacity = max(previousCapacity, 1)
+        let pages = max(1, (apps.grid.count + capacity - 1) / capacity)
         return HStack(alignment: .top, spacing: 0) {
             ForEach(apps.dock) { app in
-                tile(app, apps: apps, size: size, showName: titles, zone: .dock)
+                tile(app, apps: apps, size: size, showName: titles, pages: pages, zone: .dock)
             }
             ForEach(Array(slots.suffix(remaining)), id: \.self) { shortcut in
                 Button {
