@@ -33,6 +33,66 @@ for width in widths {
     }
 }
 
+// Pinning, adding a folder and sorting can change the number of grid items.
+// The command tiles always follow that list and are not included in it.
+private func checkCommands(_ layout: LCHomeLayout, _ apps: Int, primary: Bool, searching: Bool) {
+    let plan = LCHomePages(layout: layout, apps: apps, primary: primary, searching: searching)
+    let expected: [LCHomeCommand] = searching ? [] : (primary ? [.add, .more] : [.more])
+    precondition(plan.itemCount == apps + expected.count)
+    precondition(plan.count == layout.pages(for: plan.itemCount))
+    let ids = Array(0..<apps)
+    var commands: [LCHomeCommand] = []
+    for index in 0..<plan.count {
+        let tiles = layout.slice(ids, page: index)
+        if !commands.isEmpty { precondition(tiles.isEmpty) }
+        let buttons = plan.commands(on: index)
+        precondition(tiles.count + buttons.count <= layout.capacity)
+        if layout.capacity >= 2 && index < plan.count - 1 { precondition(buttons.isEmpty) }
+        if plan.itemCount > 0 { precondition(!tiles.isEmpty || !buttons.isEmpty) }
+        commands.append(contentsOf: buttons)
+        let dots = plan.dots(around: index)
+        precondition(dots.count == min(7, plan.count) && dots.contains(index))
+        precondition(dots.lowerBound >= 0 && dots.upperBound <= plan.count)
+    }
+    precondition(commands == expected)
+    precondition(plan.commands(on: -1).isEmpty && plan.commands(on: plan.count).isEmpty)
+}
+
+var commandChecks = 0
+for width in widths {
+    for height in heights {
+        for large in [false, true] {
+            let layout = LCHomeLayout(width: width, height: height, large: large, names: true)
+            let capacity = layout.capacity
+            for n in [0, 1, max(0, capacity - 2), capacity - 1, capacity, capacity + 1, 2 * capacity - 1, 377] {
+                for primary in [false, true] {
+                    for searching in [false, true] {
+                        checkCommands(layout, n, primary: primary, searching: searching)
+                        commandChecks += 1
+                    }
+                }
+            }
+        }
+    }
+}
+
+for w: CGFloat in [248, 320, 375, 390, 402, 414, 428, 430, 440, 768, 1024] {
+    for bottom: CGFloat in [0, 20, 21, 34, 40, 49, 83] {
+        for compact in [false, true] {
+            let dock = LCHomeDockMetrics(width: w, safeBottom: bottom, compact: compact)
+            precondition(dock.width <= w && dock.icon >= 44)
+            precondition(4 * dock.icon + 2 * dock.inset <= dock.width)
+            precondition(dock.height > dock.icon && dock.radius < dock.height / 2)
+            if bottom == 34 { precondition(bottom + dock.bottomPadding == 24) }
+            if bottom == 0 || bottom > 40 { precondition(dock.bottomPadding > 0) }
+            if !compact && w >= 375 && w <= 440 {
+                precondition(2 * dock.gridMargin(screenWidth: w) + dock.width - 2 * dock.inset == w)
+            }
+        }
+    }
+}
+print("OK: \(commandChecks) command placements, dot windows, Dock alignment and indicator clearance")
+
 struct Sample {
     let path: String
     let name: String

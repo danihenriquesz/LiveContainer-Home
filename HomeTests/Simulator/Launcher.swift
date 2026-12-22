@@ -4,7 +4,15 @@ import SwiftUI
 import UIKit
 
 extension String {
-    var loc: String { split(separator: ".").last.map { $0.capitalized } ?? self }
+    var loc: String {
+        switch self {
+        case "lc.home.add": return "Add app"
+        case "lc.home.more": return "More options"
+        case "lc.home.file": return "Choose an IPA file"
+        case "lc.home.library": return "Full app list"
+        default: return split(separator: ".").last.map { $0.capitalized } ?? self
+        }
+    }
 }
 
 extension UserDefaults {
@@ -19,7 +27,7 @@ class SharedModel: ObservableObject {
 }
 enum AppSortType: String { case defaultOrder, custom }
 final class LCAppSortManager: ObservableObject {
-    let sortedApps = (0..<42).map(LCAppModel.init)
+    let sortedApps = (0..<(CommandLine.arguments.contains("-footer") ? 37 : 42)).map(LCAppModel.init)
     let appSortType = AppSortType.defaultOrder
     let customSortOrder: [String] = []
     func getUniqueIdentifier(for app: LCAppModel) -> String? { app.bundleIdentifier }
@@ -41,7 +49,10 @@ class LCAppModel {
         index = i
         let names = ["Notes", "Post", "Garden", "Books", "Sound", "Camera", "Journal", "Trails",
                      "Markets", "Focus", "Finance", "Museum", "Studio", "Travel", "Lake", "Weather"]
-        displayName = i < names.count ? names[i] : "Icon \(i)"
+        let last = ["Mail", "Plants", "Reading", "Podcasts", "Photos", "Calendar",
+                    "Hiking", "Investing", "Sleep", "Cards", "Gallery", "Draw"]
+        if (25...36).contains(i) { displayName = last[i - 25] }
+        else { displayName = i < names.count ? names[i] : "Icon \(i)" }
     }
     private lazy var icon: UIImage = {
         let symbols = ["pencil", "envelope.fill", "leaf.fill", "book.fill", "waveform", "camera.fill",
@@ -87,6 +98,12 @@ struct LauncherFixture: App {
                                       members: (0..<count).map { "local/sample\($0)" })
             let data = try! JSONEncoder().encode([folder])
             defaults.set(String(decoding: data, as: UTF8.self), forKey: "LCHomeFolders.v1")
+            if CommandLine.arguments.contains("-footer") {
+                defaults.set("midnight", forKey: "LCHomeTheme")
+            }
+            if CommandLine.arguments.contains("-pinned") {
+                defaults.set(LCHomeDock.encode([folder.id, "local/sample2"]), forKey: "LCHomePins")
+            }
         }
     }
     // Cold simulator launches can stall the accessibility daemon. Open a

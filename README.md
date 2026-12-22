@@ -4,8 +4,8 @@ Uma versão independente do [LiveContainer](https://github.com/LiveContainer/Liv
 
 ## Começar
 
-1. Toca em **+** para escolher um ficheiro IPA, usar uma ligação ou abrir **Fontes**.
-2. Toca no ícone de uma app para a abrir. Desliza para mudar de página.
+1. Os ícones **+ Adicionar app** e **… Mais opções** ficam no fim da última página, depois das apps e das pastas. Toca em **+** para escolher um ficheiro IPA, usar uma ligação ou abrir **Fontes**. A instância secundária mantém apenas **…**.
+2. Toca no ícone de uma app para a abrir. Desliza para mudar de página. Toca nos pontos acima da Dock para pesquisar. Ao cancelar a pesquisa regressas à página anterior.
 3. Mantém o dedo sobre o ícone e levanta-o sem arrastar para abrir o menu de contentores, multitarefa, definições e remoção.
 4. Para criar uma pasta, mantém premida uma app e arrasta-a até ao centro de outra. Larga quando o ícone de destino aumentar de tamanho. Larga no centro de uma pasta para adicionar a app.
 5. Para mover uma app ou uma pasta inteira, arrasta-a para a margem de outro ícone. A linha branca mostra onde vai ficar. Uma pasta também pode ocupar o lugar de outro ícone. Mantém o dedo junto à margem do ecrã para mudar de página.
@@ -13,7 +13,7 @@ Uma versão independente do [LiveContainer](https://github.com/LiveContainer/Liv
 7. Arrasta uma app para fora da pasta, escolhe **Retirar da pasta** no menu da app ou toca em **−** durante a edição do nome. A pasta desaparece quando só fica uma app. Os contentores e os dados ficam onde estavam.
 8. Mantém uma pasta premida sem arrastar para a renomear, fixar na Dock ou desagrupar. Em **… → Personalizar**, escolhe um fundo, ajusta a luminosidade ou muda o tamanho dos ícones. Alterar a ordenação em **… → Organizar apps** substitui a ordem manual da grelha.
 
-A Dock aceita até quatro ícones de apps ou pastas. A pesquisa mostra as apps individualmente, incluindo as que estão em pastas. Volta à grelha para as arrastar. Os atalhos que dão lugar às apps continuam disponíveis em **…**. A pesquisa também encontra as apps da Dock. As apps ocultas continuam na **Lista completa de apps**, com a autenticação e os gestos originais. Toca na casa na barra superior para regressar ao ecrã inicial.
+A Dock aceita até quatro ícones de apps ou pastas e mantém os nomes acessíveis ao VoiceOver. Os menus **+** e **…** acompanham o fim da grelha quando instalas ou moves apps. Não podem ser arrastados, fixados ou incluídos em pastas. A pesquisa mostra as apps individualmente, incluindo as que estão em pastas. Volta à grelha para as arrastar. Os atalhos que dão lugar às apps continuam disponíveis em **…**. A pesquisa também encontra as apps da Dock. As apps ocultas continuam na **Lista completa de apps**, com a autenticação e os gestos originais. Toca na casa na barra superior para regressar ao ecrã inicial.
 
 O modo completo mantém os separadores e as opções avançadas. Em iOS 15, a barra de separadores também fica visível no ecrã inicial. A multitarefa requer iOS ou iPadOS 16 ou posterior e as extensões da app. Se a multitarefa estiver definida como modo de abertura padrão, o menu de pressão longa mostra a opção de abertura normal.
 

@@ -30,6 +30,81 @@ final class LauncherTests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.49, dy: 0.085)).tap()
     }
 
+    func control(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: "home." + id).firstMatch
+    }
+
+    func testDockAndPageControl() {
+        start(["-footer"])
+        let search = control("search")
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.frame.midX, app.frame.midX, accuracy: 1)
+        XCTAssertLessThan(search.frame.width, 90)
+        let sources = control("sources")
+        let settings = control("settings")
+        XCTAssertEqual(sources.frame.midX, folder.frame.midX, accuracy: 2)
+        XCTAssertEqual(settings.frame.midX, tile(4).frame.midX, accuracy: 2)
+        XCTAssertLessThan(search.frame.maxY, sources.frame.minY)
+        for id in ["add", "more"] {
+            let item = control(id)
+            XCTAssertFalse(item.exists && item.isHittable)
+        }
+        picture("FirstScreen")
+        app.swipeLeft()
+        let add = control("add")
+        let more = control("more")
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertTrue(add.isHittable && more.isHittable)
+        XCTAssertGreaterThan(add.frame.midY, tile(36).frame.midY)
+        XCTAssertLessThan(add.frame.midX, more.frame.midX)
+        picture("LastScreen")
+
+        search.tap()
+        let input = control("searchField")
+        XCTAssertTrue(input.waitForExistence(timeout: 6))
+        input.typeText("Garden")
+        XCTAssertTrue(tile(2).waitForExistence(timeout: 4))
+        XCTAssertFalse(add.exists)
+        control("cancelSearch").tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 6))
+        XCTAssertTrue(add.isHittable && more.isHittable)
+
+        // Drag past the last app. The commands must retain their slots.
+        let first = add.frame
+        let last = more.frame
+        center(tile(25)).press(forDuration: 0.6, thenDragTo: center(more), withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertEqual(tile(25).frame.midX, tile(29).frame.midX, accuracy: 2)
+        XCTAssertGreaterThan(tile(25).frame.midY, tile(28).frame.midY)
+        XCTAssertEqual(first.midX, add.frame.midX, accuracy: 2)
+        XCTAssertEqual(last.midY, more.frame.midY, accuracy: 2)
+        picture("AfterReorder")
+    }
+
+    func testLastPageMenus() {
+        start(["-footer"])
+        app.swipeLeft()
+        for (command, label) in [("add", "Choose an IPA file"), ("more", "Full app list")] {
+            let item = control(command)
+            XCTAssertTrue(item.waitForExistence(timeout: 5))
+            item.tap()
+            let action = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+            XCTAssertTrue(action.waitForExistence(timeout: 5))
+            action.tap()
+        }
+    }
+
+    func testPinnedDock() {
+        start(["-pinned"])
+        let pinned = tile(2).frame
+        XCTAssertEqual(folder.frame.midY, pinned.midY, accuracy: 2)
+        XCTAssertEqual(control("settings").frame.midY, pinned.midY, accuracy: 2)
+        XCTAssertEqual(pinned.width, folder.frame.width, accuracy: 2)
+        let space = app.frame.maxY - pinned.maxY
+        XCTAssertGreaterThan(space, 30)
+        XCTAssertLessThan(space, 53)
+        picture("PinnedDock")
+    }
+
     func testRenameAndReturn() {
         start()
         let original = tile(2).frame

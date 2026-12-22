@@ -36,6 +36,76 @@ struct LCHomeLayout {
     }
 }
 
+// The menu tiles are a suffix of the displayed grid only. They never enter
+// the stored app order, the Dock, a folder, a drag source or search results.
+enum LCHomeCommand: String, CaseIterable {
+    case add, more
+}
+
+struct LCHomePages {
+    let count: Int
+    let itemCount: Int
+    private let capacity: Int
+    private let commands: [LCHomeCommand]
+
+    init(layout: LCHomeLayout, apps: Int, primary: Bool, searching: Bool) {
+        let buttons: [LCHomeCommand] = searching ? [] : (primary ? [.add, .more] : [.more])
+        commands = buttons
+        capacity = layout.capacity
+        itemCount = apps + buttons.count
+        count = layout.pages(for: apps + buttons.count)
+    }
+
+    // Keep both menus together when the preceding page has one spare cell.
+    // Even a single-cell split view must still provide access to both menus.
+    func commands(on page: Int) -> ArraySlice<LCHomeCommand> {
+        let first = count - (commands.count + capacity - 1) / capacity
+        guard page >= first, page < count else { return [] }
+        return commands.dropFirst((page - first) * capacity).prefix(capacity)
+    }
+
+    // On large libraries a sliding window of dots avoids a screen-wide pill.
+    func dots(around page: Int) -> Range<Int> {
+        let first = max(0, min(page - 3, count - 7))
+        return first..<min(count, first + 7)
+    }
+}
+
+struct LCHomeDockMetrics {
+    let width: CGFloat
+    let height: CGFloat
+    let icon: CGFloat
+    let inset: CGFloat
+    let bottomPadding: CGFloat
+    let gap: CGFloat
+    var radius: CGFloat { height * 0.41 }
+
+    init(width available: CGFloat, safeBottom: CGFloat, compact: Bool) {
+        let screen = max(0, available)
+        let margin = min(16, (screen * 0.033).rounded())
+        width = max(0, min(compact ? 366 : 462, screen - 2 * margin))
+        inset = min(5, (screen * 0.0093).rounded())
+        let slot = (width - 2 * inset) / CGFloat(LCHomeDock.limit)
+        icon = min(compact ? 46 : 68, max(44, (slot * 0.65).rounded()), max(0, slot - 4))
+        height = icon + (compact ? 14 : (icon * 0.65).rounded())
+        gap = compact ? 3 : min(17, (icon * 0.25).rounded())
+
+        // The parent already excludes the bottom safe area. Reclaim only the
+        // part above the home indicator, never space used by a visible tab bar.
+        if safeBottom > 0 && safeBottom <= 40 {
+            bottomPadding = max(-10, min(0, 24 - safeBottom))
+        } else {
+            bottomPadding = compact ? 4 : (safeBottom > 40 ? 6 : 12)
+        }
+    }
+
+    func gridMargin(screenWidth: CGFloat) -> CGFloat {
+        if screenWidth >= 700 { return 34 }
+        if screenWidth > 500 { return 12 }
+        return min(max(0, (screenWidth - 288) / 2), max(12, (screenWidth - width) / 2 + inset))
+    }
+}
+
 enum LCHomeDock {
     static let limit = 4
 
