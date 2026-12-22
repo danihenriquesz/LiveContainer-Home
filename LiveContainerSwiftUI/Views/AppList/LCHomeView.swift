@@ -120,12 +120,18 @@ struct LCHomeView: View {
         }
         .onChange(of: phase) { phase in
             if phase != .active { drag.cancel() }
+            if phase == .background { photo.releasePreview() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            if phase != .active || theme != .photo { photo.releasePreview() }
         }
         .onDisappear { drag.cancel() }
         .sheet(isPresented: $styleOpen) {
             LCHomeStyleSheet(photo: photo, theme: $theme, dim: $dim, names: $names, large: $large, showDock: $showDock)
         }
-        .task { await photo.loadIfNeeded() }
+        .task(id: phase == .active && (theme == .photo || styleOpen)) {
+            if phase == .active && (theme == .photo || styleOpen) { await photo.loadIfNeeded() }
+        }
         .onChange(of: query) { _ in page = 0 }
         .onChange(of: showDock) { _ in page = 0 }
         .onChange(of: apps.visible.map(\.id)) { _ in

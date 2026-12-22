@@ -108,15 +108,33 @@ final class LCHomePhotoStore: ObservableObject {
     @Published var error: String?
     private var loaded = false
 
+    private var generation = 0
+
+    // Only the decoded preview is disposable. The user's photo stays on disk.
+    @MainActor func releasePreview() {
+        generation += 1
+        if loaded || loading {
+            image = nil
+            loaded = false
+            loading = false
+        }
+    }
+
+    private var loading = false
     @MainActor func loadIfNeeded() async {
-        guard !loaded, !busy else { return }
-        busy = true
-        image = await Task.detached(priority: .userInitiated) { LCHomePhoto.load() }.value
+        guard !loaded, !busy, !loading else { return }
+        let current = generation
+        loading = true
+        let photo = await Task.detached(priority: .userInitiated) { LCHomePhoto.load() }.value
+        guard generation == current else { return }
+        loading = false
+        image = photo
         loaded = true
-        busy = false
     }
 
     func choose(_ provider: NSItemProvider, onSuccess: @escaping () -> Void) {
+        generation += 1
+        loading = false
         busy = true
         provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
             let result = Result<UIImage, Error> {
@@ -141,6 +159,9 @@ final class LCHomePhotoStore: ObservableObject {
     func remove() -> Bool {
         do {
             try LCHomePhoto.remove()
+            generation += 1
+            loading = false
+            loaded = true
             image = nil
             return true
         } catch {

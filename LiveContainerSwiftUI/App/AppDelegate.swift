@@ -34,6 +34,15 @@ import Intents
         return true
     }
     
+    func applicationDidReceiveMemoryWarning(_ application: UIApplication) {
+        let model = DataManager.shared.model
+        for app in model.apps + model.hiddenApps {
+            // Evict decoded images only. Visible controls retain their current icon.
+            app.appInfo.cachedIcon = nil
+            app.appInfo.cachedIconDark = nil
+        }
+    }
+
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         configuration.delegateClass = SceneDelegate.self

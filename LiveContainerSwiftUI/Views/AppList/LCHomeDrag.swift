@@ -89,10 +89,10 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
         cancel()
     }
 
-    private func source(_ interaction: UIDropInteraction, _ session: UIDropSession) -> Token? {
+    private func source(_ interaction: UIDropInteraction, _ session: UIDropSession, preview: Bool = false) -> Token? {
         guard session.localDragSession != nil, session.items.count == 1,
               let token = session.items.first?.localObject as? Token, token.owner === self,
-              token === active else { return nil }
+              preview || token === active else { return nil }
         if let site = (interaction.view as? LCHomeIcon)?.site {
             guard token.folder == nil, site.folder == nil, site.owner === self, token.app != site.app else { return nil }
         } else if let surface = interaction.view as? LCHomeDropControl {
@@ -104,7 +104,8 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-        source(interaction, session) != nil
+        // UIKit can ask about eligible destinations before sessionWillBegin.
+        source(interaction, session, preview: true) != nil
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
@@ -131,11 +132,16 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
     private func highlight(_ view: UIView?) {
         guard view !== highlighted else { return }
         highlighted?.layer.removeAnimation(forKey: "home.drop")
+        (highlighted as? LCHomeDropControl)?.layer.borderWidth = 0
         highlighted = view
         guard let view else { return }
         UISelectionFeedbackGenerator().selectionChanged()
-        if (view as? LCHomeDropControl)?.outsideFolder != nil {
-            return
+        if let folder = view as? LCHomeDropControl {
+            if folder.outsideFolder != nil { return }
+            folder.layer.cornerRadius = folder.bounds.width * 0.224
+            folder.layer.cornerCurve = .continuous
+            folder.layer.borderColor = UIColor.white.cgColor
+            folder.layer.borderWidth = 2.5
         }
         let pulse = CABasicAnimation(keyPath: "transform.scale")
         pulse.fromValue = 1

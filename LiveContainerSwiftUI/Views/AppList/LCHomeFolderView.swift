@@ -99,7 +99,6 @@ struct LCHomeFolderPanel<Tile: View>: View {
                 .overlay(RoundedRectangle(cornerRadius: 30, style: .continuous)
                     .strokeBorder(.white.opacity(0.25), lineWidth: 0.75).allowsHitTesting(false))
                 .contentShape(Rectangle())
-                .onTapGesture { if editing { commitName() } }
                 .environment(\.colorScheme, .dark)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)

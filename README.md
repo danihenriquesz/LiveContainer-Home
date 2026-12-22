@@ -1,17 +1,23 @@
 # LiveContainer Home
 
-Uma versão independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer) com um ecrã inicial para iPhone e iPad. Baseada na versão 3.8.15, revisão [5c4900e](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0). Alterações de 17 e 18 de dezembro de 2026 distribuídas com a [licença AGPL-3.0](LICENSE).
+Uma versão independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer) com um ecrã inicial para iPhone e iPad. Baseada na versão 3.8.15, revisão [5c4900e](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0). Alterações de 17, 18 e 22 de dezembro de 2026 distribuídas com a [licença AGPL-3.0](LICENSE).
 
 ## Começar
 
 1. Toca em **+** para escolher um ficheiro IPA, usar uma ligação ou abrir **Fontes**.
 2. Toca no ícone de uma app para a abrir. Desliza para mudar de página.
-3. Mantém o ícone premido para escolher um contentor, usar **Multitarefa**, fixar a app na Dock ou abrir as definições dessa app.
-4. Em **… → Personalizar**, escolhe um fundo, ajusta a luminosidade ou muda o tamanho dos ícones. Para mudar a ordem, usa **… → Organizar apps** e confirma a nova ordem.
+3. Mantém o dedo parado sobre o ícone para abrir o menu de contentores, multitarefa, definições e remoção.
+4. Para criar uma pasta, mantém premido e, sem levantar o dedo, arrasta uma app para cima de outra. Larga quando o destino ficar realçado. Arrasta mais apps para cima da pasta para as adicionar. Para mudar de página durante o gesto, aproxima o ícone da margem do ecrã.
+5. Toca na pasta para a abrir e no título para a renomear. Para retirar uma app, arrasta-a para fora ou escolhe **Retirar da pasta** no menu da app. Em **…** podes fixar a pasta na Dock ou desagrupar as apps. A pasta desaparece quando só fica uma app. Os contentores e os dados ficam onde estavam.
+6. Em **… → Personalizar**, escolhe um fundo, ajusta a luminosidade ou muda o tamanho dos ícones. Para mudar a ordem, usa **… → Organizar apps** e confirma a nova ordem.
 
-A Dock aceita até quatro apps. Os atalhos que dão lugar às apps continuam disponíveis em **…**. A pesquisa também encontra as apps da Dock. As apps ocultas continuam na **Lista completa de apps**, com a autenticação e os gestos originais. Toca na casa na barra superior para regressar ao ecrã inicial.
+A Dock aceita até quatro ícones de apps ou pastas. A pesquisa mostra as apps individualmente, incluindo as que estão em pastas. Volta à grelha para as arrastar. Os atalhos que dão lugar às apps continuam disponíveis em **…**. A pesquisa também encontra as apps da Dock. As apps ocultas continuam na **Lista completa de apps**, com a autenticação e os gestos originais. Toca na casa na barra superior para regressar ao ecrã inicial.
 
 O modo completo mantém os separadores e as opções avançadas. Em iOS 15, a barra de separadores também fica visível no ecrã inicial. A multitarefa requer iOS ou iPadOS 16 ou posterior e as extensões da app. Se a multitarefa estiver definida como modo de abertura padrão, o menu de pressão longa mostra a opção de abertura normal.
+
+## Retomar apps
+
+Nesta variante da Home 1.1.2, quando o iOS volta a ligar uma janela, o Launcher recupera a sessão que ainda está em execução. A desvinculação temporária de uma janela já não pede o fecho da app. No modo normal, a app ocupa o próprio processo do LiveContainer. O iOS pode terminar processos em segundo plano por falta de memória. Nesses casos, o conteúdo recuperável depende da app. A atualização não ativa o reinício automático nem altera a opção que já escolheste.
 
 ## Versão de teste 1.1.2
 
@@ -33,6 +39,8 @@ O perfil é guardado por instalação da app e aplica-se a todos os seus content
 ## Instalação e compilação
 
 Usa a secção **Releases** desta fork para obter a versão Home. Escolhe uma das variantes, com ou sem SideStore. A instalação precisa de assinatura através de um método compatível. Mantém as extensões e faz uma cópia dos dados antes de substituir outra instalação com o mesmo identificador.
+
+O workflow **Home folders and resume** compila esta variante na branch `feature/home-folders` e guarda os dois IPAs e o código como artefactos de teste. A versão publicada da Home 1.1.2 continua disponível em [Releases](https://github.com/danihenriquesz/LiveContainer-Home/releases/tag/home-v1.1.2).
 
 O workflow **LiveContainer Home** no GitHub Actions compila as duas variantes. Só publica a versão de teste `home-v1.1.2` quando executado em `main` com **publish** ativo. O Codemagic executa os mesmos testes e prepara os ficheiros sem publicar. A publicação inclui o código da revisão compilada, o submódulo fixado e as somas SHA-256.
 

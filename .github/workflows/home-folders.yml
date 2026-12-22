@@ -5,8 +5,16 @@ on:
 permissions:
   contents: read
 jobs:
+  logic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - run: bash HomeTests/run.sh
   verify:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 25
     env:
       HOMEBREW_NO_AUTO_UPDATE: '1'
