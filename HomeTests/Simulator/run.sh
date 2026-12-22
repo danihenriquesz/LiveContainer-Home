@@ -5,6 +5,14 @@ cd "$(dirname "$0")/../.."
 work=$(mktemp -d)
 output="$PWD/SimulatorChecks"
 mkdir -p "$output"
+src=LiveContainerSwiftUI/Views/AppList
+cp "$src"/LCHome{Layout,View,Wallpaper,FolderView,Drag}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
+(
+  cd "$work"
+  xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 \
+      -target "$(uname -m)-apple-ios16.0-simulator" Launcher.swift LCHome*.swift
+)
+echo "Checked launcher against the simulator SDK"
 if ! ruby -rxcodeproj -e 'exit' >/dev/null 2>&1; then
     gem install xcodeproj -v 1.27.0 --no-document --user-install
 fi
@@ -17,8 +25,6 @@ print(max(available,key=lambda pair: (int(pair[0].split("iOS-")[1].split("-")[0]
 echo "Testing the launcher on $phone"
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
 xcrun simctl boot "$phone" || true
-src=LiveContainerSwiftUI/Views/AppList
-cp "$src"/LCHome{Layout,View,Wallpaper,FolderView,Drag}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
 cd "$work"
 ruby -rxcodeproj <<'RUBY'
 project = Xcodeproj::Project.new('Smoke.xcodeproj')

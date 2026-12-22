@@ -7,9 +7,11 @@ Uma versão independente do [LiveContainer](https://github.com/LiveContainer/Liv
 1. Toca em **+** para escolher um ficheiro IPA, usar uma ligação ou abrir **Fontes**.
 2. Toca no ícone de uma app para a abrir. Desliza para mudar de página.
 3. Mantém o dedo parado sobre o ícone para abrir o menu de contentores, multitarefa, definições e remoção.
-4. Para criar uma pasta, mantém premido e, sem levantar o dedo, arrasta uma app para cima de outra. Larga quando o destino ficar realçado. Arrasta mais apps para cima da pasta para as adicionar. Para mudar de página durante o gesto, aproxima o ícone da margem do ecrã.
-5. Toca na pasta para a abrir e no título para a renomear. Para retirar uma app, arrasta-a para fora ou escolhe **Retirar da pasta** no menu da app. Em **…** podes fixar a pasta na Dock ou desagrupar as apps. A pasta desaparece quando só fica uma app. Os contentores e os dados ficam onde estavam.
-6. Em **… → Personalizar**, escolhe um fundo, ajusta a luminosidade ou muda o tamanho dos ícones. Para mudar a ordem, usa **… → Organizar apps** e confirma a nova ordem.
+4. Para criar uma pasta, mantém premida uma app e arrasta-a até ao centro de outra. Larga quando o ícone de destino aumentar de tamanho. Larga no centro de uma pasta para adicionar a app.
+5. Para mover uma app ou uma pasta inteira, arrasta-a para a margem de outro ícone. A linha branca mostra onde vai ficar. Uma pasta também pode ocupar o lugar de outro ícone. Mantém o dedo junto à margem do ecrã para mudar de página.
+6. Toca na pasta para a abrir. Desliza entre as páginas e toca no fundo desfocado para sair. Toca no nome para editar e confirma no teclado. O **×** limpa o texto. Um nome vazio mantém o título anterior.
+7. Arrasta uma app para fora da pasta, escolhe **Retirar da pasta** no menu da app ou toca em **−** durante a edição do nome. A pasta desaparece quando só fica uma app. Os contentores e os dados ficam onde estavam.
+8. Mantém uma pasta premida sem arrastar para a renomear, fixar na Dock ou desagrupar. Em **… → Personalizar**, escolhe um fundo, ajusta a luminosidade ou muda o tamanho dos ícones. Alterar a ordenação em **… → Organizar apps** substitui a ordem manual da grelha.
 
 A Dock aceita até quatro ícones de apps ou pastas. A pesquisa mostra as apps individualmente, incluindo as que estão em pastas. Volta à grelha para as arrastar. Os atalhos que dão lugar às apps continuam disponíveis em **…**. A pesquisa também encontra as apps da Dock. As apps ocultas continuam na **Lista completa de apps**, com a autenticação e os gestos originais. Toca na casa na barra superior para regressar ao ecrã inicial.
 

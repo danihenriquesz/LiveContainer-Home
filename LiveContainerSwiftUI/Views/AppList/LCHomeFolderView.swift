@@ -19,7 +19,7 @@ enum LCHomeFolderText {
 
 // The closed folder itself is the drag source. Its nine icon views are also
 // used to build the lifted preview, with no snapshot of a transparent overlay.
-final class LCHomeFolderIcon: LCHomeDragControl, UIContextMenuInteractionDelegate {
+final class LCHomeFolderIcon: LCHomeDragControl {
     private let thumbnails = (0..<9).map { _ in UIImageView() }
     var open: ((Bool, UnitPoint) -> Void)?
     var actions: (() -> UIMenu)?
@@ -38,7 +38,7 @@ final class LCHomeFolderIcon: LCHomeDragControl, UIContextMenuInteractionDelegat
             image.clipsToBounds = true
             addSubview(image)
         }
-        addInteraction(UIContextMenuInteraction(delegate: self))
+        isContextMenuInteractionEnabled = true
         addTarget(self, action: #selector(activate), for: .touchUpInside)
     }
     required init?(coder: NSCoder) { nil }
@@ -79,7 +79,7 @@ final class LCHomeFolderIcon: LCHomeDragControl, UIContextMenuInteractionDelegat
     @objc private func activate() { reveal(editing: false) }
     override func accessibilityActivate() -> Bool { activate(); return true }
 
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
                                 configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
         guard site?.owner.isDragging != true else { return nil }
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
