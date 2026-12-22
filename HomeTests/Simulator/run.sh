@@ -19,19 +19,40 @@ import json,sys
 data=json.load(sys.stdin)["devices"]
 available=[(platform,device) for platform,devices in data.items() if "iOS-" in platform for device in devices if "iPhone" in device["name"]]
 assert available, "No available iPhone simulator"
-print(max(available,key=lambda pair: (int(pair[0].split("iOS-")[1].split("-")[0]), "Pro Max" in pair[1]["name"], pair[1]["name"]))[1]["udid"])')
+platform, device = max(available, key=lambda pair: ("iOS-18-5" in pair[0], "iOS-18" in pair[0], pair[1]["name"]=="iPhone 16e", pair[1]["name"]))
+print(platform, device["name"], file=sys.stderr)
+print(device["udid"])')
 echo "Testing the launcher on $phone"
 defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool NO
-xcrun simctl boot "$phone" || true
 cd "$work"
+xcrun simctl bootstatus "$phone" -b > boot.log 2>&1 &
+bootpid=$!
 python3 fixture.py
+args=(-scheme Launcher -project Smoke.xcodeproj -destination "id=$phone" -derivedDataPath Products)
+if ! xcodebuild build-for-testing "${args[@]}" COMPILER_INDEX_STORE_ENABLE=NO > build.log 2>&1; then
+    grep -Ei 'error:|failed' build.log | cut -c1-400 | tail -25
+    exit 1
+fi
+wait "$bootpid" || { tail -10 boot.log; exit 1; }
+bundle=org.example.HomeCheck.Launcher
+xcrun simctl ui "$phone" appearance dark
+xcrun simctl install "$phone" Products/Build/Products/Debug-iphonesimulator/Launcher.app
+data=$(xcrun simctl get_app_container "$phone" "$bundle" data)
+test -d "$data" && rm -f "$data/Documents/preview.ready"
+xcrun simctl launch "$phone" "$bundle" -preview
+for _ in {1..60}; do
+    if [[ -f "$data/Documents/preview.ready" ]]; then break; fi
+    sleep 1
+done
+xcrun simctl io "$phone" screenshot "$output/Preview.png"
+xcrun simctl terminate "$phone" "$bundle" || true
+
 result=0
-xcodebuild test -scheme Launcher -project Smoke.xcodeproj -destination "id=$phone" \
-    -parallel-testing-enabled NO -resultBundlePath Result.xcresult -derivedDataPath Products \
-    COMPILER_INDEX_STORE_ENABLE=NO > smoke.log 2>&1 || result=$?
+xcodebuild test-without-building "${args[@]}" -parallel-testing-enabled NO \
+    -resultBundlePath Result.xcresult > smoke.log 2>&1 || result=$?
 grep -Ei 'error:|test case |test suite |testing failed|executed [0-9]|TEST (FAILED|SUCCEEDED)' smoke.log | cut -c1-400 | tail -65 || true
 if [[ $result != 0 ]]; then tail -20 smoke.log | cut -c1-350; fi
 if [[ -d Result.xcresult ]]; then
-    xcrun xcresulttool export attachments --path Result.xcresult --output-path "$output" >/dev/null || true
+    xcrun xcresulttool export attachments --path Result.xcresult --output-path "$output/Tests" >/dev/null || true
 fi
 exit "$result"

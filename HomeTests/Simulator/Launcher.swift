@@ -98,6 +98,33 @@ struct LauncherFixture: App {
             defaults.set(String(decoding: data, as: UTF8.self), forKey: "LCHomeFolders.v1")
         }
     }
+    // Cold simulator launches can stall the accessibility daemon. Open a
+    // real folder once before starting XCUITest, so simctl can also capture
+    // the layout independently of the test runner.
+    @MainActor private func preview() async {
+        guard CommandLine.arguments.contains("-preview") else { return }
+        func folder(_ root: UIView) -> LCHomeFolderIcon? {
+            if let icon = root as? LCHomeFolderIcon, !icon.bounds.isEmpty { return icon }
+            for child in root.subviews {
+                if let icon = folder(child) { return icon }
+            }
+            return nil
+        }
+        for _ in 0..<90 {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+            for window in windows where window.isKeyWindow {
+                if let icon = folder(window) {
+                    icon.reveal(editing: true)
+                    try? await Task.sleep(nanoseconds: 2_500_000_000)
+                    let ready = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/preview.ready")
+                    try? Data().write(to: ready)
+                    return
+                }
+            }
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             TabView {
@@ -109,6 +136,7 @@ struct LauncherFixture: App {
             }
             .environmentObject(SharedModel())
             .environmentObject(LCAppSortManager())
+            .task { await preview() }
         }
     }
 }
