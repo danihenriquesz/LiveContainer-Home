@@ -168,19 +168,19 @@ extension LCUtils {
         }
     }
     
-    // Delete only a verified group's items. Keep the claim for an ordinary
-    // reset, retire it only as part of removing the associated data folder.
-    static func removeAppKeychain(at url: URL, retire: Bool = false) async throws {
-        let success = await Task.detached(priority: .userInitiated) {
-            LCPrivacyClearKeychain(url, retire)
-        }.value
-        if !success {
-            throw NSError(domain: "LiveContainer.Privacy", code: 1, userInfo: [
-                NSLocalizedDescriptionKey: "Keychain cleanup could not be verified. Close all windows and check container ownership."
-            ])
+    public static func removeAppKeychain(dataUUID label: String) {
+        [kSecClassGenericPassword, kSecClassInternetPassword, kSecClassCertificate, kSecClassKey, kSecClassIdentity].forEach {
+          let status = SecItemDelete([
+            kSecClass as String: $0,
+            "alis": label,
+          ] as CFDictionary)
+          if status != errSecSuccess && status != errSecItemNotFound {
+              //Error while removing class $0
+              NSLog("[LC] Failed to find keychain items: \(status)")
+          }
         }
     }
-
+    
     public static func forEachInstalledLC(isFree: Bool, block: (String, inout Bool) -> Void) {
         for scheme in LCSharedUtils.lcUrlSchemes() {
             if scheme == UserDefaults.lcAppUrlScheme() {

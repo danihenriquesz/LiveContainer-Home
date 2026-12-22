@@ -18,40 +18,34 @@ BOOL hook_return_false(void) {
     return NO;
 }
 
-static BOOL swizzle2(Class class, SEL originalAction, Class class2, SEL swizzledAction) {
+void swizzle2(Class class, SEL originalAction, Class class2, SEL swizzledAction) {
     Method m1 = class_getInstanceMethod(class2, swizzledAction);
-    Method original = class_getInstanceMethod(class, originalAction);
-    if (!m1 || !original || !class_addMethod(class, swizzledAction, method_getImplementation(m1), method_getTypeEncoding(m1))) return NO;
-    method_exchangeImplementations(original, class_getInstanceMethod(class, swizzledAction));
-    return YES;
+    class_addMethod(class, swizzledAction, method_getImplementation(m1), method_getTypeEncoding(m1));
+    method_exchangeImplementations(class_getInstanceMethod(class, originalAction), class_getInstanceMethod(class, swizzledAction));
 }
 
 NSURL* appContainerURL = 0;
 NSString* appContainerPath = 0;
 
-static BOOL prepareGuestPreferences(void) {
+void NUDGuestHooksInit(void) {
     appContainerPath = [NSString stringWithUTF8String:getenv("HOME")];
-    if (!appContainerPath.isAbsolutePath || !NSUserDefaults.lcGuestAppId.length) return NO;
-    appContainerURL = [NSURL fileURLWithPath:appContainerPath isDirectory:YES];
+    appContainerURL = [NSURL URLWithString:appContainerPath];
     
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wundeclared-selector"
     
 #if TARGET_OS_MACCATALYST || TARGET_OS_SIMULATOR
     // fix for macOS host
-    Method flag = class_getInstanceMethod(NSClassFromString(@"CFPrefsPlistSource"), @selector(_isSharedInTheiOSSimulator));
-    if (flag) method_setImplementation(flag, (IMP)hook_return_false);
+    method_setImplementation(class_getInstanceMethod(NSClassFromString(@"CFPrefsPlistSource"), @selector(_isSharedInTheiOSSimulator)), (IMP)hook_return_false);
 #endif
 
     Class CFPrefsPlistSourceClass = NSClassFromString(@"CFPrefsPlistSource");
 
-    if (!swizzle2(CFPrefsPlistSourceClass, @selector(initWithDomain:user:byHost:containerPath:containingPreferences:), CFPrefsPlistSource2.class, @selector(hook_initWithDomain:user:byHost:containerPath:containingPreferences:))) return NO;
+    swizzle2(CFPrefsPlistSourceClass, @selector(initWithDomain:user:byHost:containerPath:containingPreferences:), CFPrefsPlistSource2.class, @selector(hook_initWithDomain:user:byHost:containerPath:containingPreferences:));
 #pragma clang diagnostic pop
     
     Class CFXPreferencesClass = NSClassFromString(@"_CFXPreferences");
-    Ivar sourceSlot = class_getInstanceVariable(CFXPreferencesClass, "_sources");
-    if (!sourceSlot || ![CFXPreferencesClass respondsToSelector:@selector(copyDefaultPreferences)]) return NO;
-    NSMutableDictionary* sources = object_getIvar([CFXPreferencesClass copyDefaultPreferences], sourceSlot);
+    NSMutableDictionary* sources = object_getIvar([CFXPreferencesClass copyDefaultPreferences], class_getInstanceVariable(CFXPreferencesClass, "_sources"));
 
     [sources removeObjectForKey:@"C/A//B/L"];
     [sources removeObjectForKey:@"C/C//*/L"];
@@ -61,15 +55,12 @@ static BOOL prepareGuestPreferences(void) {
     mach_header_u* coreFoundationHeader = LCGetLoadedImageHeader(2, coreFoundationPath);
     
 #if !TARGET_OS_SIMULATOR
-    if (!coreFoundationHeader) return NO;
     CFStringRef* _CFPrefsCurrentAppIdentifierCache = getCachedSymbol(@"__CFPrefsCurrentAppIdentifierCache", coreFoundationHeader);
     if(!_CFPrefsCurrentAppIdentifierCache) {
         _CFPrefsCurrentAppIdentifierCache = litehook_find_dsc_symbol(coreFoundationPath, "__CFPrefsCurrentAppIdentifierCache");
-        if (!_CFPrefsCurrentAppIdentifierCache) return NO;
         uint64_t offset = (uint64_t)((void*)_CFPrefsCurrentAppIdentifierCache - (void*)coreFoundationHeader);
         saveCachedSymbol(@"__CFPrefsCurrentAppIdentifierCache", coreFoundationHeader, offset);
     }
-    if (!*_CFPrefsCurrentAppIdentifierCache) return NO;
     [NSUserDefaults.lcUserDefaults _setIdentifier:(__bridge NSString*)CFStringCreateCopy(nil, *_CFPrefsCurrentAppIdentifierCache)];
     *_CFPrefsCurrentAppIdentifierCache = (__bridge CFStringRef)NSUserDefaults.lcGuestAppId;
 #else
@@ -87,7 +78,6 @@ static BOOL prepareGuestPreferences(void) {
         CFMutableArrayRef* _CFBundleUserLanguages = getCachedSymbol(@"__CFBundleUserLanguages", coreFoundationHeader);
         if(!_CFBundleUserLanguages) {
             _CFBundleUserLanguages = litehook_find_dsc_symbol(coreFoundationPath, "__CFBundleUserLanguages");
-            if (!_CFBundleUserLanguages) return YES; // Optional language override.
             uint64_t offset = (uint64_t)((void*)_CFBundleUserLanguages - (void*)coreFoundationHeader);
             saveCachedSymbol(@"__CFBundleUserLanguages", coreFoundationHeader, offset);
         }
@@ -107,15 +97,7 @@ static BOOL prepareGuestPreferences(void) {
         NSError* error;
         [fm createDirectoryAtPath:preferenceFolderPath.path withIntermediateDirectories:YES attributes:@{} error:&error];
     }
-    return YES;
-}
-
-BOOL NUDGuestHooksInit(void) {
-    @try {
-        return prepareGuestPreferences();
-    } @catch (NSException *exception) {
-        return NO;
-    }
+    
 }
 
 NSArray* appleIdentifierPrefixes = @[

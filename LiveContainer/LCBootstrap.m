@@ -18,7 +18,6 @@
 #include <stdlib.h>
 #include "../litehook/src/litehook.h"
 #import "Tweaks/Tweaks.h"
-#import "Tweaks/Privacy/LCPrivacyRuntime.h"
 #include <mach-o/ldsyms.h>
 
 extern char **environ;
@@ -277,27 +276,22 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     NSString *homePath = request[@"containerPath"];
     NSString *lcHomePath = request[@"lcHomePath"];
 
-    NSDictionary *privacy = LCPrivacyExtension(request[@"privacy"], request[@"parentContainerPath"]);
-    if (!privacy || !LCPrepareHome(homePath, NO)) return @"Unable to validate the parent privacy profile.";
-
     NSBundle *bundle = [NSBundle bundleWithPath:bundlePath];
 
     lcGuestAppId = bundle.bundleIdentifier;
     NSString *originalHome = NSHomeDirectory();
     setenv("LP_HOME_PATH", originalHome.fileSystemRepresentation, 1);
     setenv("LC_HOME_PATH", lcHomePath.fileSystemRepresentation, 1);
-    if (setenv("HOME", homePath.fileSystemRepresentation, 1) ||
-        setenv("CFFIXED_USER_HOME", homePath.fileSystemRepresentation, 1) ||
-        setenv("TMPDIR", [[homePath stringByAppendingPathComponent:@"tmp"] stringByAppendingString:@"/"].fileSystemRepresentation, 1))
-        return @"Could not select the extension storage.";
+    setenv("HOME", homePath.fileSystemRepresentation, 1);
+    setenv("CFFIXED_USER_HOME", homePath.fileSystemRepresentation, 1);
+    setenv("TMPDIR", [[homePath stringByAppendingPathComponent:@"tmp"] stringByAppendingString:@"/"].fileSystemRepresentation, 1);
     overwriteMainNSBundle(bundle);
     overwriteMainCFBundle();
     const char *executablePath = strdup(bundle.executablePath.fileSystemRepresentation);
     *_CFGetProcessPath() = executablePath;
     overwriteExecPath(executablePath);
-    if (!NUDGuestHooksInit()) return @"Guest preference isolation is unavailable.";
-    NSString *privacyError = LCPrivacyStart(privacy, YES);
-    if (privacyError) return privacyError;
+    NUDGuestHooksInit();
+    NSFMGuestExtensionHooksInit(request[@"parentContainerPath"]);
     NSURLSCGuestHooksInit();
     GuestExtensionHooksInit();
 
@@ -446,7 +440,7 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         dataUUID = guestAppInfo[@"LCDataUUID"];
     }
 
-    if (!isSideStore && !LCPrivacyComponent(dataUUID)) {
+    if(dataUUID == nil) {
         return @"Container not found!";
     }
     
@@ -506,8 +500,6 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     NSString *newHomePath = nil;
     NSArray<NSDictionary*>* containers = guestAppInfo[@"LCContainers"];
     NSURL* bookmarkURL = nil;
-    if (containers && ![containers isKindOfClass:NSArray.class]) return @"Invalid container list.";
-    BOOL knownContainer = !containers.count && [dataUUID isEqual:guestAppInfo[@"LCDataUUID"]];
 
     // see if the container contains a bookmark. if so, resolve it and report error upon failure.
     if(containers && [containers isKindOfClass:NSArray.class]) {
@@ -516,7 +508,6 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
                 continue;
             }
             if([container[@"folderName"] isEqualToString:dataUUID]) {
-                knownContainer = YES;
                 NSData* bookmarkData = container[@"bookmarkData"];
                 if(bookmarkData && [bookmarkData isKindOfClass:NSData.class]) {
                     // we will be killed by watchdog before timedout, so we set this error beforehand.
@@ -552,25 +543,11 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
     
     
-    NSDictionary *privacy = nil;
     NSString *newTmpPath = [newHomePath stringByAppendingPathComponent:@"tmp"];
-    if (!isSideStore) {
-        if (!knownContainer) return @"The selected container is not assigned to this app.";
-        if (!bookmarkURL) {
-            NSString *root = isSharedBundle ? appGroupFolder.path : docPath;
-            newHomePath = LCEnsureDirectories(root, @[@"Data", @"Application", dataUUID]);
-        }
-        if (!newHomePath || !LCPrepareHome(newHomePath, YES)) return @"Cannot prepare private storage.";
-        privacy = LCPrivacyPrepare(newHomePath, dataUUID);
-        if (!privacy) return @"Cannot open the privacy profile or reserve a verified Keychain group. Check storage and signing groups, then retry.";
-    } else {
-        remove(newTmpPath.UTF8String);
-        symlink(getenv("TMPDIR"), newTmpPath.UTF8String);
-    }
-
-    if (!LCPrivacyComponent(appBundle.bundleIdentifier)) return @"Invalid app identifier.";
+    remove(newTmpPath.UTF8String);
+    symlink(getenv("TMPDIR"), newTmpPath.UTF8String);
+    
     if([guestAppInfo[@"doSymlinkInbox"] boolValue]) {
-        if (!isSideStore && !LCEnsureDirectories(newHomePath, @[@"Inbox"])) return @"Cannot prepare the guest Inbox.";
         NSString* inboxSymlinkPath = [NSString stringWithFormat:@"%s/%@-Inbox", getenv("TMPDIR"), [appBundle bundleIdentifier]];
         NSString* inboxPath = [newHomePath stringByAppendingPathComponent:@"Inbox"];
         
@@ -601,19 +578,18 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
 
     }
     
-    if (setenv("CFFIXED_USER_HOME", newHomePath.fileSystemRepresentation, 1) ||
-        setenv("HOME", newHomePath.fileSystemRepresentation, 1))
-        return @"Could not select the guest storage.";
-    if (!isSideStore) {
-        if (setenv("TMPDIR", [[newTmpPath stringByAppendingString:@"/"] fileSystemRepresentation], 1))
-            return @"Could not select the guest temporary directory.";
-    } else {
-        for (NSString *dir in @[@"Library/Caches", @"Library/Cookies", @"Documents", @"SystemData"]) {
-            [fm createDirectoryAtPath:[newHomePath stringByAppendingPathComponent:dir]
-           withIntermediateDirectories:YES attributes:nil error:nil];
-        }
-    }
+    setenv("CFFIXED_USER_HOME", newHomePath.UTF8String, 1);
+    setenv("HOME", newHomePath.UTF8String, 1);
+    // we don't change TMP's env in case some apps clear cache by directly deleting the tmp folder,
+    // which if symlinked, the new tmp cannot be recreated (#1040, #1125) or the app may camplain about the tmp folder being a symlimk (#884)
 
+    // Setup directories
+    NSArray *dirList = @[@"Library/Caches", @"Library/Cookies", @"Documents", @"SystemData"];
+    for (NSString *dir in dirList) {
+        NSString *dirPath = [newHomePath stringByAppendingPathComponent:dir];
+        [fm createDirectoryAtPath:dirPath withIntermediateDirectories:YES attributes:nil error:nil];
+    }
+    
     NSString* containerInfoPath = [newHomePath stringByAppendingPathComponent:@"LCContainerInfo.plist"];
     guestContainerInfo = [NSDictionary dictionaryWithContentsOfFile:containerInfoPath];
     
@@ -643,13 +619,13 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     }
     
     // hook NSUserDefault before running libraries' initializers
-    if (!NUDGuestHooksInit()) return @"Guest preference isolation is unavailable.";
+    NUDGuestHooksInit();
+    if ([guestAppInfo[@"helperProcessesSupport"] boolValue]) {
+        NSExtensionGuestHooksInit(appBundle.bundleURL, [NSURL fileURLWithPath:newHomePath isDirectory:YES]);
+    }
     if(!isSideStore) {
-        NSString *privacyError = LCPrivacyStart(privacy, NO);
-        if (privacyError) return privacyError;
-        if ([guestAppInfo[@"helperProcessesSupport"] boolValue]) {
-            NSExtensionGuestHooksInit(appBundle.bundleURL, [NSURL fileURLWithPath:newHomePath isDirectory:YES]);
-        }
+        SecItemGuestHooksInit();
+        NSFMGuestHooksInit();
         initDead10ccFix();
     }
     if(isLiveProcess) {

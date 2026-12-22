@@ -302,10 +302,8 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
             if shouldRemoveAppFolders {
                 for container in containers {
                     let dataUUID = container.folderName
-                    // An imported storage bookmark is not an owned directory.
-                    if container.storageBookMark != nil { continue }
-                    try await LCUtils.removeAppKeychain(at: container.containerURL, retire: true)
-                    try fileManager.removeItem(at: container.containerURL)
+                    try fileManager.removeItem(at: LCPath.dataPath.appendingPathComponent(dataUUID))
+                    LCUtils.removeAppKeychain(dataUUID: dataUUID)
                     DataManager.shared.model.appDataFolderNames.removeAll { $0 == dataUUID }
                 }
             }
