@@ -48,6 +48,20 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(control("search").value as? String, "2 / 2")
     }
 
+    // Require a real touch to reach the intended menu. The simulator can
+    // report isHittable == false on a SwiftUI Menu despite a successful tap.
+    func checkMenuAtCenter(_ button: XCUIElement, action label: String) {
+        XCTAssertTrue(app.frame.contains(button.frame))
+        center(button).tap()
+        let action = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
+        guard action.waitForExistence(timeout: 8) else {
+            picture("MissingCommand")
+            XCTFail("No menu item named " + label)
+            return
+        }
+        action.tap()
+    }
+
     func testDockAndPageControl() {
         start(["-footer"])
         let search = control("search")
@@ -67,10 +81,10 @@ final class LauncherTests: XCTestCase {
         showLastPage()
         let add = control("add")
         let more = control("more")
-        XCTAssertTrue(add.isHittable && more.isHittable)
         XCTAssertGreaterThan(add.frame.midY, tile(36).frame.midY)
         XCTAssertLessThan(add.frame.midX, more.frame.midX)
         picture("LastScreen")
+        checkMenuAtCenter(add, action: "Choose an IPA file")
 
         search.tap()
         let input = control("searchField")
@@ -81,9 +95,10 @@ final class LauncherTests: XCTestCase {
         picture("SearchResults")
         control("cancelSearch").tap()
         XCTAssertTrue(add.waitForExistence(timeout: 6))
-        XCTAssertTrue(add.isHittable && more.isHittable)
-
+        XCTAssertTrue(more.waitForExistence(timeout: 6))
         XCTAssertEqual(search.value as? String, "2 / 2")
+        picture("AfterSearch")
+        checkMenuAtCenter(more, action: "Full app list")
     }
 
     func testDropOnLastCommand() {
