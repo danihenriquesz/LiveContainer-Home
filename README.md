@@ -6,7 +6,7 @@ Uma versão independente do [LiveContainer](https://github.com/LiveContainer/Liv
 
 1. Toca em **+** para escolher um ficheiro IPA, usar uma ligação ou abrir **Fontes**.
 2. Toca no ícone de uma app para a abrir. Desliza para mudar de página.
-3. Mantém o dedo parado sobre o ícone para abrir o menu de contentores, multitarefa, definições e remoção.
+3. Mantém o dedo sobre o ícone e levanta-o sem arrastar para abrir o menu de contentores, multitarefa, definições e remoção.
 4. Para criar uma pasta, mantém premida uma app e arrasta-a até ao centro de outra. Larga quando o ícone de destino aumentar de tamanho. Larga no centro de uma pasta para adicionar a app.
 5. Para mover uma app ou uma pasta inteira, arrasta-a para a margem de outro ícone. A linha branca mostra onde vai ficar. Uma pasta também pode ocupar o lugar de outro ícone. Mantém o dedo junto à margem do ecrã para mudar de página.
 6. Toca na pasta para a abrir. Desliza entre as páginas e toca no fundo desfocado para sair. Toca no nome para editar e confirma no teclado. O **×** limpa o texto. Um nome vazio mantém o título anterior.

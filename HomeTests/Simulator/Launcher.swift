@@ -64,18 +64,9 @@ struct LCAppBanner: UIViewRepresentable {
     let delegate: LCAppBannerDelegate
     let homePin: LCHomePin
 
-    class Coordinator: NSObject, UIContextMenuInteractionDelegate {
-        func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
-                                    configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-            UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in
-                UIMenu(children: [UIAction(title: "Containers") { _ in }])
-            }
-        }
-    }
-    func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> LCHomeIcon {
         let icon = LCHomeIcon(frame: .zero)
-        icon.addInteraction(UIContextMenuInteraction(delegate: context.coordinator))
+        icon.actions = { UIMenu(children: [UIAction(title: "Containers") { _ in }]) }
         return icon
     }
     func updateUIView(_ icon: LCHomeIcon, context: Context) {

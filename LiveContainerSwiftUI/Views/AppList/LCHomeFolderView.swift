@@ -22,7 +22,6 @@ enum LCHomeFolderText {
 final class LCHomeFolderIcon: LCHomeDragControl {
     private let thumbnails = (0..<9).map { _ in UIImageView() }
     var open: ((Bool, UnitPoint) -> Void)?
-    var actions: (() -> UIMenu)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -38,7 +37,6 @@ final class LCHomeFolderIcon: LCHomeDragControl {
             image.clipsToBounds = true
             addSubview(image)
         }
-        isContextMenuInteractionEnabled = true
         addTarget(self, action: #selector(activate), for: .touchUpInside)
     }
     required init?(coder: NSCoder) { nil }
@@ -78,14 +76,6 @@ final class LCHomeFolderIcon: LCHomeDragControl {
 
     @objc private func activate() { reveal(editing: false) }
     override func accessibilityActivate() -> Bool { activate(); return true }
-
-    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
-                                configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard site?.owner.isDragging != true else { return nil }
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
-            self?.actions?()
-        }
-    }
 }
 
 struct LCHomeFolderPreview: UIViewRepresentable {

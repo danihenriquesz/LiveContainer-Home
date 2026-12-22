@@ -50,7 +50,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
 
         if let homeIcon {
             homeIcon.addTarget(self, action: #selector(runButtonTapped), for: .touchUpInside)
-            homeIcon.addInteraction(UIContextMenuInteraction(delegate: self))
+            homeIcon.actions = { [weak self] in self?.makeContextMenu() }
             refreshView()
             return
         }

@@ -10,6 +10,16 @@ final class LauncherTests: XCTestCase {
         app.launch()
         XCTAssertTrue(folder.waitForExistence(timeout: 12))
     }
+    // Use the center of the actual control. Synthesizing a drag from an
+    // accessibility element can choose the caption or a mini icon instead.
+    func center(_ element: XCUIElement) -> XCUICoordinate {
+        XCTAssertTrue(element.waitForExistence(timeout: 8))
+        let frame = element.frame
+        XCTAssertFalse(frame.isEmpty)
+        return app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
+    }
+
     func picture(_ name: String) {
         let frame = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         frame.name = name
@@ -48,7 +58,7 @@ final class LauncherTests: XCTestCase {
     func testMoveWholeFolder() {
         start()
         let position = tile(3).frame
-        folder.press(forDuration: 0.65, thenDragTo: tile(3), withVelocity: .slow, thenHoldForDuration: 0.35)
+        center(folder).press(forDuration: 0.65, thenDragTo: center(tile(3)), withVelocity: .slow, thenHoldForDuration: 0.35)
         picture("Moved")
         XCTAssertEqual(folder.frame.midX, position.midX, accuracy: 2)
         app.terminate()
@@ -58,9 +68,17 @@ final class LauncherTests: XCTestCase {
 
     func testGroupApps() {
         start()
-        tile(2).press(forDuration: 0.65, thenDragTo: tile(3), withVelocity: .slow, thenHoldForDuration: 0.35)
+        center(tile(2)).press(forDuration: 0.65, thenDragTo: center(tile(3)), withVelocity: .slow, thenHoldForDuration: 0.35)
         picture("Grouped")
         XCTAssertEqual(app.buttons.matching(identifier: "home.folder").count, 2)
+    }
+
+    func testStationaryMenu() {
+        start()
+        center(tile(2)).press(forDuration: 0.7)
+        picture("Menu")
+        let command = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Containers")).firstMatch
+        XCTAssertTrue(command.waitForExistence(timeout: 5))
     }
 
     func testFolderPages() {

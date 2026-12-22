@@ -1,5 +1,5 @@
-// Local launcher moves only. UIKit handles the hold, lift, tracking, cancellation
-// and landing. SwiftUI receives one edit on release, never per finger movement.
+// Local launcher moves only. UIKit tracks a single lifted image, including
+// across pages. SwiftUI receives one edit on release, never per finger movement.
 import SwiftUI
 import UIKit
 
@@ -11,20 +11,28 @@ struct LCHomeDragSite {
     let receive: (String, LCHomeDrop) -> Void
 }
 
+// A single long press owns the whole interaction. Movement commits to dragging,
+// even if the finger returns to the source. A stationary release opens the menu.
+// A regular tap still goes through the original .touchUpInside action.
 class LCHomeDragControl: UIControl {
-    private var drag: UIDragInteraction?
+    var actions: (() -> UIMenu?)? {
+        didSet {
+            if oldValue == nil {
+                accessibilityCustomActions = [UIAccessibilityCustomAction(name: "lc.home.more".loc) { [weak self] _ in
+                    self?.showMenu()
+                    return true
+                }]
+            }
+        }
+    }
+
     var site: LCHomeDragSite? {
         didSet {
+            // Search results cannot be dragged, so retain UIKit's native hold.
+            if isContextMenuInteractionEnabled != (site == nil) { isContextMenuInteractionEnabled = site == nil }
             if oldValue?.owner === site?.owner { return }
             oldValue?.owner.unregister(self)
-            if let drag { removeInteraction(drag) }
-            drag = nil
-            guard let site else { return }
-            let source = UIDragInteraction(delegate: site.owner)
-            source.isEnabled = true
-            addInteraction(source)
-            drag = source
-            if window != nil { site.owner.register(self) }
+            if window != nil { site?.owner.register(self) }
         }
     }
 
@@ -32,6 +40,74 @@ class LCHomeDragControl: UIControl {
         super.didMoveToWindow()
         if window != nil { site?.owner.register(self) }
         else { site?.owner.unregister(self) }
+    }
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+        configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        guard site == nil else { return nil }
+        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
+            self?.actions?()
+        }
+    }
+
+    private final class MenuAnchor: UIButton {
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { false }
+        override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                willEndFor configuration: UIContextMenuConfiguration, animator: UIContextMenuInteractionAnimating?) {
+            super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
+            if let animator { animator.addCompletion { [weak self] in self?.removeFromSuperview() } }
+            else { removeFromSuperview() }
+        }
+    }
+
+    func showMenu() {
+        guard window != nil, isEnabled, let menu = actions?() else { return }
+        if #available(iOS 17.4, *) {
+            // Use a separate menu anchor so opening it can never trigger a launch.
+            let anchor = MenuAnchor(frame: bounds)
+            anchor.accessibilityElementsHidden = true
+            anchor.isAccessibilityElement = false
+            anchor.menu = menu
+            anchor.showsMenuAsPrimaryAction = true
+            addSubview(anchor)
+            anchor.performPrimaryAction()
+        } else {
+            showActions(menu)
+        }
+    }
+
+    // Before performPrimaryAction(), present the same actions in a system sheet.
+    // Preserve submenus, selection and confirmation handlers from the banner.
+    private func showActions(_ menu: UIMenu) {
+        guard let window else { return }
+        var host = window.rootViewController
+        while let next = host?.presentedViewController { host = next }
+        let sheet = UIAlertController(title: menu.title.isEmpty ? accessibilityLabel : menu.title, message: nil, preferredStyle: .actionSheet)
+        func append(_ item: UIMenuElement) {
+            if let child = item as? UIMenu {
+                if child.options.contains(.displayInline) { child.children.forEach(append) }
+                else {
+                    sheet.addAction(UIAlertAction(title: child.title, style: .default) { [weak self] _ in
+                        self?.showActions(child)
+                    })
+                }
+            } else if let action = item as? UIAction, !action.attributes.contains(.hidden) {
+                let title = action.state == .on ? "✓ " + action.title : action.title
+                let style: UIAlertAction.Style = action.attributes.contains(.destructive) ? .destructive : .default
+                let row = UIAlertAction(title: title, style: style) { _ in
+                    let sender = UIControl()
+                    sender.addAction(action, for: .primaryActionTriggered)
+                    sender.sendActions(for: .primaryActionTriggered)
+                }
+                row.isEnabled = !action.attributes.contains(.disabled)
+                sheet.addAction(row)
+            }
+        }
+        menu.children.forEach(append)
+        sheet.addAction(UIAlertAction(title: "lc.common.cancel".loc, style: .cancel))
+        sheet.popoverPresentationController?.sourceView = self
+        sheet.popoverPresentationController?.sourceRect = bounds
+        host?.present(sheet, animated: true)
     }
 
     // Freeze the artwork once. The original controller can be recycled on a
@@ -79,31 +155,59 @@ struct LCHomeDropArea: UIViewRepresentable {
 }
 
 @MainActor
-final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, UIDropInteractionDelegate {
-    private final class Token {
+final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate {
+    @MainActor private final class Token {
         let site: LCHomeDragSite
-        let image: UIImage
-        let size: CGSize
+        let lifted: UIView
+        weak var control: LCHomeDragControl?
+        let origin: CGPoint
+        let start: CGPoint
         let rtl: Bool
+        var moving = false
         var landing: CGPoint?
         var grouping = false
 
-        @MainActor init(site: LCHomeDragSite, control: LCHomeDragControl) {
+        init(site: LCHomeDragSite, control: LCHomeDragControl, window: UIWindow, start: CGPoint) {
             self.site = site
-            image = control.artwork()
-            size = control.bounds.size
+            self.control = control
+            self.start = start
+            let frame = control.convert(control.bounds, to: window)
+            origin = CGPoint(x: frame.midX, y: frame.midY)
             rtl = control.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            lifted = UIView(frame: frame)
+            lifted.isUserInteractionEnabled = false
+            lifted.accessibilityElementsHidden = true
+            let image = UIImageView(image: control.artwork())
+            image.frame = lifted.bounds
+            image.contentMode = .scaleAspectFill
+            image.layer.cornerCurve = .continuous
+            image.layer.cornerRadius = frame.width * 0.224
+            image.clipsToBounds = true
+            lifted.addSubview(image)
+            lifted.layer.shadowPath = UIBezierPath(roundedRect: image.bounds, cornerRadius: image.layer.cornerRadius).cgPath
+            lifted.layer.shadowOpacity = 0.27
+            lifted.layer.shadowOffset = CGSize(width: 0, height: 5)
+            lifted.layer.shadowRadius = 9
+            window.addSubview(lifted)
+            if !UIAccessibility.isReduceMotionEnabled {
+                UIView.animate(withDuration: 0.14, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) {
+                    self.lifted.transform = CGAffineTransform(scaleX: 1.13, y: 1.13)
+                }
+            }
         }
 
-        @MainActor func preview() -> UIDragPreview {
-            let view = UIImageView(image: image)
-            view.frame = CGRect(origin: .zero, size: size)
-            view.contentMode = .scaleAspectFill
-            view.clipsToBounds = true
-            let params = UIDragPreviewParameters()
-            params.visiblePath = UIBezierPath(roundedRect: view.bounds, cornerRadius: size.width * 0.224)
-            params.backgroundColor = .clear
-            return UIDragPreview(view: view, parameters: params)
+        func finish(accepted: Bool, immediately: Bool = false) {
+            let view = lifted
+            if control?.site?.id == site.id { control?.alpha = 1 }
+            guard !immediately, !UIAccessibility.isReduceMotionEnabled else { view.removeFromSuperview(); return }
+            let scale: CGFloat = accepted && grouping ? 0.25 : 1
+            let target = accepted ? (landing ?? view.center) : origin
+            UIView.animate(withDuration: accepted ? 0.23 : 0.18, delay: 0,
+                           options: [.beginFromCurrentState, .curveEaseOut, .allowUserInteraction]) {
+                view.center = target
+                view.transform = CGAffineTransform(scaleX: scale, y: scale)
+                view.alpha = 0
+            } completion: { _ in view.removeFromSuperview() }
         }
     }
 
@@ -122,10 +226,19 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
     private weak var measuredPage: LCHomePageBounds?
     private var measuredFrame = CGRect.null
     private var slots: [Slot] = []
-    private lazy var destination = UIDropInteraction(delegate: self)
+    private lazy var hold: UILongPressGestureRecognizer = {
+        let press = UILongPressGestureRecognizer(target: self, action: #selector(handleHold(_:)))
+        press.minimumPressDuration = 0.37
+        press.allowableMovement = 12
+        press.cancelsTouchesInView = true
+        press.delegate = self
+        return press
+    }()
+    private weak var candidate: LCHomeDragControl?
+    private var start: CGPoint = .zero
     private let feedback = UISelectionFeedbackGenerator()
     private let indicator = UIView()
-    private weak var active: Token?
+    private var active: Token?
     private weak var highlighted: UIView?
     private var lastAction: LCHomeDrop?
     private var edge = 0
@@ -134,11 +247,13 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
 
     func register(_ icon: LCHomeDragControl) {
         controls.add(icon)
+        if let window = icon.window, hold.view !== window { window.addGestureRecognizer(hold) }
         invalidateSlots()
     }
 
     func unregister(_ icon: LCHomeDragControl) {
         controls.remove(icon)
+        if controls.count == 0 && active == nil { hold.view?.removeGestureRecognizer(hold) }
         invalidateSlots()
     }
 
@@ -166,47 +281,66 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
         }
     }
 
-    func dragInteraction(_ interaction: UIDragInteraction, itemsForBeginning session: UIDragSession) -> [UIDragItem] {
-        guard active == nil, let icon = interaction.view as? LCHomeDragControl,
-              let window = icon.window, !icon.bounds.isEmpty, icon.isEnabled,
-              let site = icon.site, site.owner === self else { return [] }
-        // One destination spans the gaps between tiles. It accepts only the
-        // token created in this window and is removed when the session ends.
-        if destination.view !== window { window.addInteraction(destination) }
-        let token = Token(site: site, control: icon)
-        let provider = NSItemProvider()
-        provider.registerObject(token.image, visibility: .ownProcess)
-        let item = UIDragItem(itemProvider: provider)
-        item.localObject = token
-        item.previewProvider = { token.preview() }
-        return [item]
+    // The recognizer belongs to the window so a recycled page cannot cancel
+    // the drag. It ignores every touch outside this launcher's own controls.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard gestureRecognizer === hold, active == nil else { return false }
+        var view = touch.view
+        while let current = view {
+            if let icon = current as? LCHomeDragControl, icon.site?.owner === self, icon.isEnabled {
+                candidate = icon
+                start = touch.location(in: hold.view)
+                return true
+            }
+            view = current.superview
+        }
+        return false
     }
 
-    func dragInteraction(_ interaction: UIDragInteraction, previewForLifting item: UIDragItem,
-                         session: UIDragSession) -> UITargetedDragPreview? {
-        guard let token = item.localObject as? Token, let icon = interaction.view,
-              let window = icon.window else { return nil }
-        let preview = token.preview()
-        let center = icon.convert(CGPoint(x: icon.bounds.midX, y: icon.bounds.midY), to: window)
-        return UITargetedDragPreview(view: preview.view, parameters: preview.parameters,
-                                     target: UIDragPreviewTarget(container: window, center: center))
+    @objc private func handleHold(_ gesture: UILongPressGestureRecognizer) {
+        guard let window = gesture.view as? UIWindow else { cancel(); return }
+        let point = gesture.location(in: window)
+        switch gesture.state {
+        case .began:
+            guard let icon = candidate, icon.window === window, let site = icon.site,
+                  site.owner === self, icon.isEnabled, !icon.bounds.isEmpty else { return }
+            icon.cancelTracking(with: nil)
+            icon.isHighlighted = false
+            active = Token(site: site, control: icon, window: window, start: start)
+            feedback.selectionChanged()
+            feedback.prepare()
+        case .changed, .ended:
+            guard let token = active else { return }
+            let dx = point.x - token.start.x
+            let dy = point.y - token.start.y
+            if !token.moving && dx * dx + dy * dy >= 81 {
+                token.moving = true
+                token.control?.alpha = 0.28
+            }
+            if token.moving {
+                token.lifted.center = CGPoint(x: token.origin.x + dx, y: token.origin.y + dy - 5)
+                trackEdge(point.x, in: window, token: token)
+                let target = target(for: token, at: point, in: window)
+                if gesture.state == .ended {
+                    if let target { remember(target, for: token) }
+                    reset()
+                    token.finish(accepted: target != nil)
+                    if let target { token.site.receive(token.site.id, target.action) }
+                } else {
+                    highlight(target)
+                }
+            } else if gesture.state == .ended {
+                let icon = token.control
+                reset()
+                token.finish(accepted: false, immediately: true)
+                if icon?.site?.id == token.site.id { icon?.showMenu() }
+            }
+        case .cancelled, .failed: cancel()
+        default: break
+        }
     }
 
-    func dragInteraction(_ interaction: UIDragInteraction, sessionIsRestrictedToDraggingApplication session: UIDragSession) -> Bool { true }
-    func dragInteraction(_ interaction: UIDragInteraction, sessionAllowsMoveOperation session: UIDragSession) -> Bool { true }
-
-    func dragInteraction(_ interaction: UIDragInteraction, sessionWillBegin session: UIDragSession) {
-        guard let token = session.items.first?.localObject as? Token else { return }
-        active = token
-        feedback.prepare()
-        (interaction.view as? UIControl)?.cancelTracking(with: nil)
-        interaction.view?.interactions.compactMap { $0 as? UIContextMenuInteraction }
-            .forEach { $0.dismissMenu() }
-    }
-
-    func dragInteraction(_ interaction: UIDragInteraction, sessionDidMove session: UIDragSession) {
-        guard let token = active, let window = destination.view else { return }
-        let x = session.location(in: window).x
+    private func trackEdge(_ x: CGFloat, in window: UIWindow, token: Token) {
         let side = x < 22 ? -1 : (x > window.bounds.width - 22 ? 1 : 0)
         guard side != edge else { return }
         cancelTurn()
@@ -229,29 +363,17 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
     }
 
     func cancel() {
+        active?.finish(accepted: false, immediately: true)
+        reset()
+    }
+
+    private func reset() {
         cancelTurn()
         highlight(nil)
         active = nil
+        candidate = nil
         invalidateSlots()
-        destination.view?.removeInteraction(destination)
-    }
-
-    func dragInteraction(_ interaction: UIDragInteraction, session: UIDragSession, didEndWith operation: UIDropOperation) {
-        cancel()
-    }
-
-    func dragInteraction(_ interaction: UIDragInteraction, sessionDidTransferItems session: UIDragSession) {
-        cancelTurn()
-    }
-
-    private func source(_ session: UIDropSession) -> Token? {
-        guard session.localDragSession != nil, session.items.count == 1,
-              let token = session.items.first?.localObject as? Token, token.site.owner === self else { return nil }
-        return token
-    }
-
-    func dropInteraction(_ interaction: UIDropInteraction, canHandle session: UIDropSession) -> Bool {
-        source(session) != nil
+        if controls.count == 0 { hold.view?.removeGestureRecognizer(hold) }
     }
 
     private func target(for token: Token, at point: CGPoint, in window: UIView) -> Target? {
@@ -306,23 +428,6 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
         return Target(action: .move(zone, area.last, .after), frame: frame, control: last?.control)
     }
 
-    func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: UIDropSession) -> UIDropProposal {
-        guard let token = source(session), token === active, let window = interaction.view,
-              let target = target(for: token, at: session.location(in: window), in: window) else {
-            highlight(nil)
-            return UIDropProposal(operation: .cancel)
-        }
-        if lastAction != target.action || highlighted !== target.control {
-            highlight(target)
-            remember(target, for: token)
-        }
-        return UIDropProposal(operation: .move)
-    }
-
-    func dropInteraction(_ interaction: UIDropInteraction, sessionDidExit session: UIDropSession) {
-        highlight(nil)
-    }
-
     private func remember(_ target: Target, for token: Token) {
         var frame = target.frame
         // When an app disappears into a new folder, the cells after it
@@ -345,33 +450,13 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
         }
     }
 
-    func dropInteraction(_ interaction: UIDropInteraction, previewForDropping item: UIDragItem,
-                         withDefault preview: UITargetedDragPreview) -> UITargetedDragPreview? {
-        guard let token = item.localObject as? Token, let window = interaction.view,
-              let center = token.landing else { return nil }
-        let scale: CGFloat = token.grouping && !UIAccessibility.isReduceMotionEnabled ? 0.28 : 1
-        return preview.retargetedPreview(with: UIDragPreviewTarget(container: window, center: center,
-                                                                  transform: CGAffineTransform(scaleX: scale, y: scale)))
-    }
-
-    func dropInteraction(_ interaction: UIDropInteraction, performDrop session: UIDropSession) {
-        guard let token = source(session), token === active, let window = interaction.view,
-              let target = target(for: token, at: session.location(in: window), in: window) else { return }
-        remember(target, for: token)
-        cancelTurn()
-        highlight(nil)
-        active = nil
-        invalidateSlots()
-        token.site.receive(token.site.id, target.action)
-    }
-
     private func highlight(_ target: Target?) {
         guard target?.action != lastAction || highlighted !== target?.control else { return }
         highlighted?.layer.removeAnimation(forKey: "home.drop")
         indicator.removeFromSuperview()
         lastAction = target?.action
         highlighted = target?.control
-        guard let target, let window = destination.view else { return }
+        guard let target, let window = hold.view else { return }
         feedback.selectionChanged()
         feedback.prepare()
         indicator.isUserInteractionEnabled = false
