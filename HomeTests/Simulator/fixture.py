@@ -51,7 +51,8 @@ for name, kind, ext, product in [
         files.append(add("PBXBuildFile", fileRef=ref))
     resources = []
     if not is_test:
-        for path, file_type in [("Assets.xcassets", "folder.assetcatalog"), ("HomeAppearance.xcstrings", "text.json.xcstrings")]:
+        for path, file_type in [("Assets.xcassets", "folder.assetcatalog"), ("HomeAppearance.xcstrings", "text.json.xcstrings"),
+                                ("AppIconClassic60x60@2x.png", "image.png"), ("AppIconGrey60x60@2x.png", "image.png")]:
             ref = add("PBXFileReference", path=path, lastKnownFileType=file_type, sourceTree="<group>")
             sources.append(ref)
             resources.append(add("PBXBuildFile", fileRef=ref))

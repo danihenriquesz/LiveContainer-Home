@@ -230,11 +230,15 @@ final class LCStorageManagementModel: ObservableObject {
             }
         }
 
-        return appItems.sorted {
-            if $0.totalSize == $1.totalSize {
-                return ($0.appModel.homeName).localizedCaseInsensitiveCompare($1.appModel.homeName) == .orderedAscending
+        // Disk usage is calculated off the main thread. Resolve UI aliases
+        // on the same actor that commits appearance changes.
+        return await MainActor.run { [appItems] in
+            appItems.sorted {
+                if $0.totalSize == $1.totalSize {
+                    return $0.appModel.homeName.localizedCaseInsensitiveCompare($1.appModel.homeName) == .orderedAscending
+                }
+                return $0.totalSize > $1.totalSize
             }
-            return $0.totalSize > $1.totalSize
         }
     }
 

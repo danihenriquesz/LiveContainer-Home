@@ -132,6 +132,7 @@ struct LCHomeAppEditor: View {
     @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var dark = false
     @State private var draft: String
     @State private var iconEdit = LCHomeAppearanceStore.IconEdit.keep
+    @State private var imported: UIImage?
     @State private var showPhotos = false
     @State private var showFiles = false
     @State private var busy = false
@@ -155,7 +156,7 @@ struct LCHomeAppEditor: View {
     private var preview: UIImage {
         switch iconEdit {
         case .keep: return target.model.homeIcon(dark)
-        case .png(let data): if let image = UIImage(data: data) { return image }
+        case .png: if let imported { return imported }
         case .original: break
         }
         return target.model.appInfo.iconIsDarkIcon(dark) ?? UIImage(systemName: "app.fill") ?? UIImage()
@@ -174,6 +175,10 @@ struct LCHomeAppEditor: View {
                             .accessibilityHidden(true)
                         Text(verbatim: alias ?? original).font(.headline).lineLimit(2)
                             .multilineTextAlignment(.center).accessibilityIdentifier("look.preview")
+                        if alias != nil {
+                            Text(verbatim: original).font(.subheadline).foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
                         Text(verbatim: target.model.appInfo.relativeBundlePath ?? target.model.bundleIdentifier)
                             .font(.caption).foregroundColor(.secondary).lineLimit(1).truncationMode(.middle)
                     }
@@ -267,7 +272,12 @@ struct LCHomeAppEditor: View {
 
     private func finish(_ bytes: Data?) {
         busy = false
-        if let bytes { iconEdit = .png(bytes) } else { error = LCHomeLookText.invalid }
+        guard let bytes, let image = UIImage(data: bytes) else {
+            error = LCHomeLookText.invalid
+            return
+        }
+        imported = image
+        iconEdit = .png(bytes)
     }
 
     private func save() {

@@ -14,6 +14,7 @@ cp "$src"/LCHome{Layout,View,Wallpaper,FolderView,Drag,Appearance,AppearanceStor
 )
 echo "Checked launcher against the simulator SDK"
 cp HomeTests/Simulator/fixture.py "$src/HomeAppearance.xcstrings" "$work"
+cp Resources/AppIcon{Classic,Grey}60x60@2x.png "$work/"
 mkdir "$work/Assets.xcassets"
 cp -R Resources/Assets.xcassets/{Contents.json,AppIcon*.appiconset} "$work/Assets.xcassets/"
 phone=$(xcrun simctl list devices available -j | python3 -c '

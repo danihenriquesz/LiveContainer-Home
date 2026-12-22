@@ -185,11 +185,7 @@ final class LCAppBannerRootView: UIView {
     }
 
     // A user-selected icon must never update cachedColor in LCAppInfo.plist.
-    private static let colors: NSCache<UIImage, UIColor> = {
-        let cache = NSCache<UIImage, UIColor>()
-        cache.countLimit = 32
-        return cache
-    }()
+    private static let colors = NSMapTable<UIImage, UIColor>.weakToStrongObjects()
 
     private static func extractMainHueColor(icon: UIImage) -> UIColor {
         if let color = colors.object(forKey: icon) { return color }
