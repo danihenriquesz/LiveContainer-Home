@@ -330,6 +330,11 @@
 }
 
 - (void)appSceneVCAppDidExit:(AppSceneViewController*)vc {
+    // A close during startup must also finish Swift's awaiting launch call.
+    if (self.pidAvailableHandler && _isAppTerminationRequested) {
+        self.pidAvailableHandler(nil, [NSError errorWithDomain:NSCocoaErrorDomain code:NSUserCancelledError userInfo:nil]);
+        self.pidAvailableHandler = nil;
+    }
     BOOL skipTerminationScreen = [NSUserDefaults.lcSharedDefaults boolForKey:@"LCSkipTerminatedScreen"];
     BOOL isManual = _isAppTerminationRequested;
     if(isManual || skipTerminationScreen) {
@@ -368,6 +373,7 @@
                 self.pidAvailableHandler = nil;
             }
             [vc appTerminationCleanUp];
+            if (!self.parentViewController || self.isAppTerminationRequested) return;
             UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"lc.common.error".loc message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleCancel handler:nil]];
             [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.copy".loc style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {

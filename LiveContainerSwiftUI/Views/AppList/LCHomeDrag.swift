@@ -25,6 +25,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
     }
 
     private weak var active: Token?
+    var isDragging: Bool { active != nil }
     private weak var highlighted: UIView?
     private var edge = 0
     private var turn: DispatchWorkItem?
@@ -51,6 +52,9 @@ final class LCHomeDrag: NSObject, ObservableObject, UIDragInteractionDelegate, U
         guard let token = session.items.first?.localObject as? Token else { return }
         active = token
         (interaction.view as? UIControl)?.cancelTracking(with: nil)
+        // The finger can start moving after the system has displayed a menu.
+        interaction.view?.interactions.compactMap { $0 as? UIContextMenuInteraction }
+            .forEach { $0.dismissMenu() }
     }
 
     func dragInteraction(_ interaction: UIDragInteraction, sessionDidMove session: UIDragSession) {

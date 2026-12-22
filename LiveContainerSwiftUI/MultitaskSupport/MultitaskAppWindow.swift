@@ -23,11 +23,18 @@ struct MultitaskAppInfo {
 @objc class MultitaskWindowManager: NSObject {
     @Environment(\.openWindow) static var openWindow
     static var appDict: [String: MultitaskAppInfo] = [:]
+    // A reconnected window cannot consume another container's launch result.
+    private static var pending: [String: (NSNumber, Error?) -> Void] = [:]
+
+    static func complete(_ container: String, pid: Int32, error: Error?) {
+        pending.removeValue(forKey: container)?(NSNumber(value: pid), error)
+    }
     // A disconnected SwiftUI scene may be recreated while its request lives.
     static var controllers: [String: AppSceneViewController] = [:]
 
     static func discard(_ container: String) {
         appDict.removeValue(forKey: container)
+        complete(container, pid: 0, error: CancellationError())
         controllers[container]?.terminate()
     }
 
@@ -40,7 +47,16 @@ struct MultitaskAppInfo {
     
     @objc class func openAppWindow(displayName: String, dataUUID: String, bundleId: String, pidCallback: ((NSNumber, Error?) -> Void)?) {
         DataManager.shared.model.enableMultipleWindow = true
-        DataManager.shared.model.pidCallback = pidCallback
+        if appDict[dataUUID] != nil {
+            if let pid = controllers[dataUUID]?.pid, pid > 0 {
+                pidCallback?(NSNumber(value: pid), nil)
+                openWindow(id: "appView", value: dataUUID)
+            } else {
+                pidCallback?(NSNumber(value: 0), NSError(domain: "LiveProcess", code: 4, userInfo: [NSLocalizedDescriptionKey: "lc.container.inUse".loc]))
+            }
+            return
+        }
+        pending[dataUUID] = pidCallback
         appDict[dataUUID] = MultitaskAppInfo(displayName: displayName, dataUUID: dataUUID, bundleId: bundleId)
         openWindow(id: "appView", value: dataUUID)
     }
@@ -167,14 +183,13 @@ struct MultitaskAppWindow: View {
             GeometryReader { geometry in
                 AppSceneViewSwiftUI(show: $show, bundleId: appInfo.bundleId, dataUUID: appInfo.dataUUID, initSize: geometry.size,
                                     onAppInitialize: { pid, error in
+                    MultitaskWindowManager.complete(appInfo.dataUUID, pid: pid, error: error)
                     DispatchQueue.main.async {
                         if error == nil {
                             self.pid = Int(pid)
                         } else {
                             self.errorMessage = error?.localizedDescription
                         }
-                        DataManager.shared.model.pidCallback?(NSNumber(value: pid), error)
-                        DataManager.shared.model.pidCallback = nil
                     }
                 })
                 .background(.black)

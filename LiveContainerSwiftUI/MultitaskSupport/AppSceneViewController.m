@@ -245,7 +245,7 @@
         [self openURLScheme:launchUrl];
     }
     
-    if (self.usesHostingControllerAPI) {
+    if (@available(iOS 18.0, *)) {
         [self.hostingController.sceneViewController didMoveToParentViewController:self];
     }
     self.contentView.layer.anchorPoint = CGPointMake(0, 0);
@@ -389,6 +389,14 @@
 }
 
 - (void)setBackgroundNotificationEnabled:(bool)enabled {
+    if (_guest.phase != LCGuestLive) return;
+    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+    // PiP manages its own background transition. Repeated start/stop events
+    // must not install a second copy of the extension's notification handler.
+    [center removeObserver:self.extension name:UIApplicationDidEnterBackgroundNotification object:UIApp];
+    if (enabled) {
+        [center addObserver:self.extension selector:@selector(_hostDidEnterBackgroundNote:) name:UIApplicationDidEnterBackgroundNotification object:UIApp];
+    }
     if(self.usesHostingControllerAPI) {
         /// Issue with new API: FBSSceneObserver takes priority over to send UIApplicationWillResignActiveNotification regressed #942,
         /// so here we make it foreground (UIApplicationDidBecomeActiveNotification) again.
@@ -398,15 +406,9 @@
         }];
         return;
     }
-    NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
-    if(enabled) {
-        // Re-add UIApplicationDidEnterBackgroundNotification
-        [center addObserver:self.extension selector:@selector(_hostDidEnterBackgroundNote:) name:UIApplicationDidEnterBackgroundNotification object:UIApp];
+    [center removeObserver:self.extension name:UIApplicationWillResignActiveNotification object:UIApp];
+    if (enabled) {
         [center addObserver:self.extension selector:@selector(_hostWillResignActiveNote:) name:UIApplicationWillResignActiveNotification object:UIApp];
-    } else {
-        // Remove UIApplicationDidEnterBackgroundNotification so apps like YouTube can continue playing video
-        [center removeObserver:self.extension name:UIApplicationDidEnterBackgroundNotification object:UIApp];
-        [center removeObserver:self.extension name:UIApplicationWillResignActiveNotification object:UIApp];
     }
 }
 

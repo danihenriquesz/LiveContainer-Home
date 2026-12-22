@@ -16,9 +16,7 @@ xcodebuild -version
 xcodebuild clean archive -archivePath "$archive_path" -scheme "$scheme" \
     -project LiveContainer.xcodeproj -destination 'generic/platform=iOS' -configuration Release \
     -onlyUsePackageVersionsFromResolvedFile
-# The upstream packaging script expects wget and Homebrew on macOS.
-if ! command -v wget >/dev/null; then brew install wget; fi
-sh .github/build_github.sh
+bash HomeBuild/package-home.sh
 python3 HomeBuild/verify.py "$scheme.ipa" "$scheme+SideStore.ipa"
 mkdir dist
 mv "$scheme.ipa" dist/LiveContainer-Home.ipa

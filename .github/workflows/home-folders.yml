@@ -46,6 +46,22 @@ jobs:
           grep -E '^OK:|Verified both|SUCCEEDED|^Xcode|^Build version|LCHome.*warning:|AppSceneViewController.m.*warning:' "$log" | cut -c1-400 || true
           cd dist
           cat SHA256SUMS
+      - name: Check that the folder UI and localization shipped in both IPAs
+        run: |
+          python3 - <<'PY'
+          import plistlib
+          import zipfile
+          from pathlib import Path
+          for package in Path("dist").glob("*.ipa"):
+              with zipfile.ZipFile(package) as ipa:
+                  fw = "Payload/LiveContainer.app/Frameworks/LiveContainerSwiftUI.framework/"
+                  ui = ipa.read(fw + "LiveContainerSwiftUI")
+                  assert b"LCHomeFolders.v1" in ui and b"LCHomeDrag" in ui
+                  assert b"LCPrivacyModule" not in ui
+                  strings = plistlib.loads(ipa.read(fw + "pt-PT.lproj/HomeFolders.strings"))
+                  assert strings["remove"] == "Retirar da pasta"
+                  print("Checked Home folders in", package)
+          PY
       - name: Upload test builds without creating a release
         uses: actions/upload-artifact@v7
         with:

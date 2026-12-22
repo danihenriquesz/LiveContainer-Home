@@ -40,11 +40,13 @@ O perfil é guardado por instalação da app e aplica-se a todos os seus content
 
 Usa a secção **Releases** desta fork para obter a versão Home. Escolhe uma das variantes, com ou sem SideStore. A instalação precisa de assinatura através de um método compatível. Mantém as extensões e faz uma cópia dos dados antes de substituir outra instalação com o mesmo identificador.
 
+A variante com SideStore reutiliza os componentes SideStore publicados na Home 1.1.2 depois de verificar a soma SHA-256. O LiveContainer, as suas extensões e a interface são compilados a partir da revisão atual.
+
 O workflow **Home folders and resume** compila esta variante na branch `feature/home-folders` e guarda os dois IPAs e o código como artefactos de teste. A versão publicada da Home 1.1.2 continua disponível em [Releases](https://github.com/danihenriquesz/LiveContainer-Home/releases/tag/home-v1.1.2).
 
 O workflow **LiveContainer Home** no GitHub Actions compila as duas variantes. Só publica a versão de teste `home-v1.1.2` quando executado em `main` com **publish** ativo. O Codemagic executa os mesmos testes e prepara os ficheiros sem publicar. A publicação inclui o código da revisão compilada, o submódulo fixado e as somas SHA-256.
 
-Para compilar numa cópia Git limpa em macOS com Xcode 27.2 e Homebrew, inicializa os submódulos e executa `bash HomeBuild/build.sh`. Os testes de lógica também correm em Linux com Swift e Python 3 através de `bash HomeTests/run.sh`. A [lista de testes em dispositivo](HomeTests/DEVICE.md) identifica o que ainda exige verificação em iPhone ou iPad.
+Para compilar numa cópia Git limpa em macOS com Xcode 26.3 ou posterior, inicializa os submódulos e executa `bash HomeBuild/build.sh`. Os testes de lógica também correm em Linux com Swift e Python 3 através de `bash HomeTests/run.sh`. A [lista de testes em dispositivo](HomeTests/DEVICE.md) identifica o que ainda exige verificação em iPhone ou iPad.
 
 ---
 
