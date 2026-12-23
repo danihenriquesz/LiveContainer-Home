@@ -115,6 +115,11 @@ for rtl in [true, false] {
         }
     }
 }
+let tap = LCHomeScrub(start: 0, count: 4, rtl: false)
+precondition(tap.isSearchTap(inside: true, duration: 0.08))
+precondition(tap.isSearchTap(inside: true, duration: 0.27))
+precondition(!tap.isSearchTap(inside: false, duration: 0.08))
+precondition(!tap.isSearchTap(inside: true, duration: 0.55))
 var vertical = LCHomeScrub(start: 0, count: 4, rtl: false)
 vertical.update(x: 4, y: 15)
 vertical.update(x: 63, y: 14)
@@ -126,6 +131,7 @@ for x: CGFloat in [11, 10, 9, 8, 11, 9] {
 }
 jitter.update(x: 0, y: 0)
 precondition(jitter.moved && jitter.page == 0)
+precondition(!jitter.isSearchTap(inside: true, duration: 0.12))
 precondition(LCHomeScrub.scale(dot: 3, current: 0) < LCHomeScrub.scale(dot: 2, current: 0))
 precondition(LCHomeScrub.scale(dot: 0, current: 3) == LCHomeScrub.scale(dot: 3, current: 0))
 precondition(LCHomeScrub.offset(0) == 0 && LCHomeScrub.offset(600) <= 17)

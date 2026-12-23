@@ -3,25 +3,38 @@
 #import "FrameCheck.h"
 #import "LCFramePacing.m"
 
-bool LCCheckFrameLinks(void) {
+NSString *LCCheckFrameLinks(UIWindowScene *scene) {
     if (@available(iOS 18.0, *)) {
         LCFramePacing *observer = [LCFramePacing new];
-        UIWindow *a = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
-        UIWindow *b = [[UIWindow alloc] initWithFrame:a.bounds];
-        // Supply synthetic caps solely to exercise the UIKit branch on a
-        // 60 Hz simulator. Neither window is presented. No frequency measured.
+        UIWindow *a = [[UIWindow alloc] initWithWindowScene:scene];
+        UIWindow *b = [[UIWindow alloc] initWithWindowScene:scene];
+        // These transparent, non-key windows are attached to a live scene,
+        // below the app. Supply synthetic caps to exercise the UIKit branch
+        // on a 60 Hz simulator. This does not measure the display frequency.
+        for (UIWindow *window in @[a, b]) {
+            window.windowLevel = UIWindowLevelNormal - 1;
+            window.rootViewController = [UIViewController new];
+            window.userInteractionEnabled = NO;
+            window.hidden = NO;
+        }
         [observer applyPeak:120 to:a];
         [observer applyPeak:120 to:b];
         UIUpdateLink *link = [observer.links objectForKey:a];
         UIUpdateLink *other = [observer.links objectForKey:b];
-        if (!link.enabled || !other.enabled || link.requiresContinuousUpdates || link == other) return false;
-        if (link.preferredFrameRateRange.preferred != 120) return false;
+        if (!link.enabled || !other.enabled || link.requiresContinuousUpdates || link == other)
+            return @"Expected two independent, non-continuous UIKit links";
+        if (link.preferredFrameRateRange.preferred != 120)
+            return [NSString stringWithFormat:@"Initial preference was %g", link.preferredFrameRateRange.preferred];
         [observer applyPeak:80 to:a];
-        if ([observer.links objectForKey:a] != link || link.preferredFrameRateRange.preferred != 80) return false;
-        [observer changed:[NSNotification notificationWithName:UIWindowDidBecomeHiddenNotification object:a]];
-        if (link.enabled || !other.enabled || [observer.links objectForKey:a]) return false;
+        if ([observer.links objectForKey:a] != link || link.preferredFrameRateRange.preferred != 80)
+            return [NSString stringWithFormat:@"Reconfigured preference was %g", link.preferredFrameRateRange.preferred];
+        a.hidden = YES;
+        if (link.enabled || !other.enabled || [observer.links objectForKey:a])
+            return @"Hiding the first window did not stop its own UIUpdateLink independently";
         [observer applyPeak:0 to:b];
-        return !other.enabled && observer.links.count == 0;
+        b.hidden = YES;
+        if (other.enabled || observer.links.count) return @"Retained an active link after suspension";
+        return @"OK";
     }
-    return true;
+    return @"The test requires iOS 18 or later";
 }

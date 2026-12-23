@@ -209,11 +209,24 @@ final class LauncherTests: XCTestCase {
         picture("GlassFolder")
     }
 
+    func testWindowFramePreferences() {
+        start(["-frameCheck"])
+        let result = app.staticTexts["frame.check"]
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline && result.label.hasPrefix("Waiting") {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertEqual(result.label, "OK")
+    }
+
     func testGlassTransmission() {
         start(["-glass", "-optics", "-footer"])
         let search = control("search")
         let right = control("settings")
         XCTAssertTrue(right.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.frame.height, 44, accuracy: 1)
+        XCTAssertLessThan(search.frame.width, 90)
         XCTAssertEqual(search.frame.midX, app.frame.midX, accuracy: 1)
         XCTAssertLessThan(search.frame.maxY, right.frame.minY)
         XCTAssertEqual(right.frame.midX / app.frame.width, 0.83, accuracy: 0.015)
@@ -293,8 +306,15 @@ final class LauncherTests: XCTestCase {
         let first = add.frame
         let last = more.frame
         center(tile(25)).press(forDuration: 0.6, thenDragTo: center(more), withVelocity: .slow, thenHoldForDuration: 0.3)
-        XCTAssertEqual(tile(25).frame.midX, tile(29).frame.midX, accuracy: 2)
-        XCTAssertGreaterThan(tile(25).frame.midY, tile(28).frame.midY)
+        // The spring is still moving on some simulator frames at touch-up.
+        // Wait for the same final position, keeping the 2 pt tolerance.
+        let moved = tile(25)
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline && abs(moved.frame.midX - tile(29).frame.midX) > 2 {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertEqual(moved.frame.midX, tile(29).frame.midX, accuracy: 2)
+        XCTAssertGreaterThan(moved.frame.midY, tile(28).frame.midY)
         XCTAssertEqual(first.midX, add.frame.midX, accuracy: 2)
         XCTAssertEqual(last.midY, more.frame.midY, accuracy: 2)
         picture("AfterReorder")

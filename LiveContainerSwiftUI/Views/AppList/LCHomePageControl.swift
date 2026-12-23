@@ -90,9 +90,9 @@ final class LCHomePageActivity: ObservableObject {
         }
     }
 
-    func finish(inside: Bool, commit: (Int) -> Void, search: () -> Void) {
+    func finish(inside: Bool, duration: TimeInterval, commit: (Int) -> Void, search: () -> Void) {
         guard let gesture = scrub else { return }
-        let tap = inside && !gesture.moved && !gesture.rejected && !engaged
+        let tap = gesture.isSearchTap(inside: inside, duration: duration)
         hold?.cancel()
         hold = nil
         if gesture.moved { commit(gesture.page) }
@@ -206,6 +206,7 @@ struct LCHomePageControl: View {
         // The text and the dots share a center and never stretch with it.
         ZStack {
             LCHomeSearchLabel()
+                .accessibilityHidden(true)
                 .foregroundColor(ink.opacity(style == .glass ? 0.85 : 0.94))
                 .opacity(showing ? 0 : 1)
                 .scaleEffect(showing && !reduceMotion ? 0.87 : 1)
@@ -226,24 +227,13 @@ struct LCHomePageControl: View {
         .animation(activity.engaged ? nil : spring, value: activity.engaged)
         .frame(minHeight: 44)
         .overlay {
-            LCHomeBarTouch(begin: {
+            // The accessibility element is the actual 44 pt UIKit control.
+            // Optical layers can draw a wallpaper much larger than its bounds.
+            LCHomeBarTouch(page: current, count: plan.count, begin: {
                 activity.begin(page: current, count: plan.count, rtl: direction == .rightToLeft)
             }, move: { activity.move($0, select: scrubToPage) },
-               end: { activity.finish(inside: $0, commit: scrubToPage, search: search) })
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("lc.home.search".loc)
-        .accessibilityValue("\(current + 1) / \(plan.count)")
-        .accessibilityHint(LCHomeLookText.label("barHint", "Tap to search or slide to change pages."))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("home.search")
-        .accessibilityAction { activity.reset(); search() }
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: select(min(current + 1, plan.count - 1))
-            case .decrement: select(max(current - 1, 0))
-            @unknown default: break
-            }
+               end: { activity.finish(inside: $0, duration: $1, commit: scrubToPage, search: search) },
+               activate: { activity.reset(); search() }, adjust: select)
         }
         .onChange(of: page) { _ in if plan.count > 1 { activity.settled() } }
         .onChange(of: plan.count) { _ in activity.reset() }
@@ -272,15 +262,34 @@ struct LCHomePageControl: View {
 // One touch stream owns tap, hold and scrub. No second Button can fire when
 // the finger returns to the starting point or a system gesture interrupts it.
 private struct LCHomeBarTouch: UIViewRepresentable {
+    let page: Int
+    let count: Int
     let begin: () -> Void
     let move: (CGPoint) -> Void
-    let end: (Bool) -> Void
+    let end: (Bool, TimeInterval) -> Void
+    let activate: () -> Void
+    let adjust: (Int) -> Void
 
     final class Control: UIControl {
         var input: LCHomeBarTouch?
         private var start = CGPoint.zero
+        private var downTime: TimeInterval = 0
+
+        override func accessibilityActivate() -> Bool {
+            guard let input else { return false }
+            input.activate()
+            return true
+        }
+        override func accessibilityIncrement() {
+            if let input { input.adjust(input.page + 1) }
+        }
+        override func accessibilityDecrement() {
+            if let input { input.adjust(input.page - 1) }
+        }
+
         override func beginTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
             start = touch.location(in: window)
+            downTime = touch.timestamp
             input?.begin()
             return true
         }
@@ -292,19 +301,25 @@ private struct LCHomeBarTouch: UIViewRepresentable {
         override func endTracking(_ touch: UITouch?, with event: UIEvent?) {
             if let touch {
                 _ = continueTracking(touch, with: event)
-                input?.end(bounds.contains(touch.location(in: self)))
-            } else { input?.end(false) }
+                input?.end(bounds.contains(touch.location(in: self)), touch.timestamp - downTime)
+            } else { input?.end(false, 0) }
         }
-        override func cancelTracking(with event: UIEvent?) { input?.end(false) }
+        override func cancelTracking(with event: UIEvent?) { input?.end(false, 0) }
     }
 
     func makeUIView(context: Context) -> Control {
         let control = Control(frame: .zero)
-        control.isAccessibilityElement = false
-        control.accessibilityElementsHidden = true
+        control.isAccessibilityElement = true
+        control.accessibilityIdentifier = "home.search"
+        control.accessibilityLabel = "lc.home.search".loc
+        control.accessibilityHint = LCHomeLookText.label("barHint", "Tap to search or slide to change pages.")
         return control
     }
 
-    func updateUIView(_ view: Control, context: Context) { view.input = self }
+    func updateUIView(_ view: Control, context: Context) {
+        view.input = self
+        view.accessibilityTraits = count > 1 ? [.button, .adjustable] : .button
+        view.accessibilityValue = "\(page + 1) / \(count)"
+    }
     static func dismantleUIView(_ view: Control, coordinator: ()) { view.input = nil }
 }

@@ -48,6 +48,12 @@ struct LCHomeScrub {
         if page == count - 1 { anchor = max(anchor, displacement) }
     }
 
+    // The timer is only a visual cue. Classify the gesture from UIKit's
+    // input timestamps, even when a frame is late or input was coalesced.
+    func isSearchTap(inside: Bool, duration: TimeInterval) -> Bool {
+        inside && !moved && !rejected && duration >= 0 && (count == 1 || duration < 0.42)
+    }
+
     static func offset(_ x: CGFloat) -> CGFloat {
         guard x.isFinite else { return 0 }
         return 17 * tanh(x / 32)

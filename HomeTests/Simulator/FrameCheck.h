@@ -1,4 +1,5 @@
 #pragma once
 #include "LCFramePacing.h"
+#import <UIKit/UIKit.h>
 
-bool LCCheckFrameLinks(void);
+NSString * _Nonnull LCCheckFrameLinks(UIWindowScene * _Nonnull scene);

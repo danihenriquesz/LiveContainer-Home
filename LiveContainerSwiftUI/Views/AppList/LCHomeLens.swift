@@ -53,6 +53,7 @@ private struct LCHomeTransmission: View {
                         .offset(x: canvas.frame.midX - frame.midX, y: canvas.frame.midY - frame.midY)
                 }
                 .clipped()
+                .drawingGroup(opaque: true)
                 .blur(radius: dock ? 3.2 : 1.1, opaque: true)
                 .saturation(dock ? 1.24 : 1.10)
             Group {
@@ -88,7 +89,7 @@ struct LCHomeLens<S: InsettableShape>: View {
     private var tint: Color {
         if contrast { return darkInk ? .white.opacity(0.52) : .black.opacity(0.42) }
         if darkInk { return .black.opacity(native ? 0.06 : 0.105) }
-        return .white.opacity((dock ? 0.135 : 0.16) - (native ? 0.075 : 0))
+        return .white.opacity((dock ? 0.165 : 0.185) - (native ? 0.045 : 0))
     }
 
     // Opposite specular arcs with a darker side wall. The two highlights
@@ -125,7 +126,7 @@ struct LCHomeLens<S: InsettableShape>: View {
             // A soft reflection just inside the rim and a fine dark boundary
             // outside it keep a curved edge on solid and bright wallpapers.
             shape.strokeBorder(glint, lineWidth: dock ? 3.6 : 2)
-                .blur(radius: dock ? 2.8 : 1.4).opacity(0.31).clipShape(shape)
+                .blur(radius: dock ? 2.8 : 1.4).opacity(0.23).clipShape(shape)
             shape.strokeBorder(.black.opacity(darkInk ? 0.42 : 0.32), lineWidth: 0.48)
             shape.inset(by: 0.40).stroke(glint, lineWidth: contrast ? 1.2 : 0.63)
         }

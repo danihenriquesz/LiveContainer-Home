@@ -62,7 +62,14 @@ xcodebuild test-without-building "${args[@]}" -parallel-testing-enabled NO \
     awk '/[Ee]rror:|Test Case |Test Suite |Testing failed|Executed [0-9]|TEST (FAILED|SUCCEEDED)/ {print substr($0,1,400); fflush()}'
 result=${PIPESTATUS[0]}
 set -e
-if [[ $result != 0 ]]; then tail -20 smoke.log | cut -c1-350; fi
+if [[ $result != 0 ]]; then
+    tail -20 smoke.log | cut -c1-350
+    # Keep only the test host's diagnostic messages from this simulator.
+    xcrun simctl spawn "$phone" log show --last 20m --style compact \
+        --predicate 'process == "Launcher" AND (messageType == error OR messageType == fault)' \
+        2>/dev/null | grep -Ei 'Launcher.swift|fatal error|precondition|terminating app|FrameCheck|UIUpdateLink|shader' \
+        | tail -15 | cut -c1-350 || true
+fi
 if [[ -d Result.xcresult ]]; then
     xcrun xcresulttool export attachments --path Result.xcresult --output-path "$output/Tests" >/dev/null || true
 fi

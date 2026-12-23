@@ -100,6 +100,7 @@ struct LCAppBanner: UIViewRepresentable {
 @main
 struct LauncherFixture: App {
     @State private var editing: LCHomeEditTarget?
+    @State private var linkResult = "Waiting for an active scene"
 
     init() {
         LCObserveFramePacing()
@@ -203,8 +204,8 @@ struct LauncherFixture: App {
     // real folder once before starting XCUITest, so simctl can also capture
     // the layout independently of the test runner.
     @MainActor private func preview() async {
-        if CommandLine.arguments.contains("-optics") { precondition(LCCheckFrameLinks()) }
-        guard CommandLine.arguments.contains("-preview") else { return }
+        let checkingLinks = CommandLine.arguments.contains("-frameCheck")
+        guard checkingLinks || CommandLine.arguments.contains("-preview") else { return }
         func folder(_ root: UIView) -> LCHomeFolderIcon? {
             if let icon = root as? LCHomeFolderIcon, !icon.bounds.isEmpty { return icon }
             for child in root.subviews {
@@ -216,7 +217,11 @@ struct LauncherFixture: App {
             try? await Task.sleep(nanoseconds: 300_000_000)
             let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
             for window in windows where window.isKeyWindow {
-                if let icon = folder(window) {
+                if checkingLinks, let scene = window.windowScene, scene.activationState == .foregroundActive {
+                    linkResult = LCCheckFrameLinks(scene)
+                    return
+                }
+                if !checkingLinks, let icon = folder(window) {
                     icon.reveal(editing: true)
                     try? await Task.sleep(nanoseconds: 2_500_000_000)
                     let ready = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/preview.ready")
@@ -239,6 +244,11 @@ struct LauncherFixture: App {
             .environmentObject(SharedModel())
             .environmentObject(LCAppSortManager())
             .sheet(item: $editing) { LCHomeAppEditor(target: $0) }
+            .overlay {
+                if CommandLine.arguments.contains("-frameCheck") {
+                    Text(linkResult).accessibilityIdentifier("frame.check")
+                }
+            }
             .task { await preview() }
         }
     }
