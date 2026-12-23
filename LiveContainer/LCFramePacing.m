@@ -7,10 +7,6 @@
 
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000 && !TARGET_OS_MACCATALYST
 
-#ifndef LC_FRAME_CHECK
-#define LC_FRAME_CHECK(step) ((void)0)
-#endif
-
 API_AVAILABLE(ios(18.0))
 @interface LCFramePacing : NSObject
 @property(nonatomic, strong) NSHashTable<UIWindow *> *windows;
@@ -70,7 +66,6 @@ API_AVAILABLE(ios(18.0))
         void (^action)(UIUpdateLink *, UIUpdateInfo *) = ^(UIUpdateLink *current, UIUpdateInfo *info) {
             if (!owner) current.enabled = NO;
         };
-        LC_FRAME_CHECK("attach");
         if (window.windowScene) {
             link = [UIUpdateLink updateLinkForWindowScene:window.windowScene actionHandler:action];
         } else {
@@ -80,16 +75,11 @@ API_AVAILABLE(ios(18.0))
         }
         if (!link) return;
         // Express a preference only for updates UIKit already produces.
-        LC_FRAME_CHECK("non-continuous");
         link.requiresContinuousUpdates = NO;
-        LC_FRAME_CHECK("retain");
         [self.links setObject:link forKey:window];
     }
-    LC_FRAME_CHECK("range");
     link.preferredFrameRateRange = CAFrameRateRangeMake(60, peak, peak);
-    LC_FRAME_CHECK("enable");
     if (!link.enabled) link.enabled = YES;
-    LC_FRAME_CHECK("active");
 }
 
 - (void)changed:(NSNotification *)note {

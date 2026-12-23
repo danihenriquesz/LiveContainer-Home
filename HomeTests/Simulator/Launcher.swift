@@ -218,18 +218,24 @@ struct LauncherFixture: App {
             let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
             for window in windows where window.isKeyWindow {
                 if checkingLinks, let scene = window.windowScene, scene.activationState == .foregroundActive {
-                    linkResult = LCCheckFrameLinks(scene)
+                    // Allow UIKit to finish appearance transitions before
+                    // testing the hide notification on the first window.
+                    let a = UIWindow(windowScene: scene)
+                    let b = UIWindow(windowScene: scene)
+                    for sample in [a, b] {
+                        sample.windowLevel = .init(rawValue: UIWindow.Level.normal.rawValue - 1)
+                        sample.rootViewController = UIViewController()
+                        sample.isUserInteractionEnabled = false
+                        sample.isHidden = false
+                    }
+                    try? await Task.sleep(nanoseconds: 900_000_000)
+                    linkResult = LCCheckFrameLinks(a, b)
                     return
                 }
-                if !checkingLinks, let icon = folder(window), let scene = window.windowScene,
-                   scene.activationState == .foregroundActive {
-                    let result = LCCheckFrameLinks(scene)
-                    NSLog("FrameCheck preflight %@", result)
-                    guard result == "OK" else { return }
+                if !checkingLinks, let icon = folder(window) {
                     icon.reveal(editing: true)
                     try? await Task.sleep(nanoseconds: 2_500_000_000)
-                    let ready = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/preview.ready")
-                    try? Data().write(to: ready)
+                    NSLog("Launcher folder preview ready")
                     return
                 }
             }

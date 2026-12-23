@@ -79,7 +79,8 @@ def verify_appearance(path):
             metadata = plistlib.loads(ipa.read(ROOT + target + "Info.plist"))
             assert metadata.get("CADisableMinimumFrameDurationOnPhone") is True
         shared = ipa.read(ROOT + "Frameworks/LiveContainerShared.framework/LiveContainerShared")
-        for marker in (b"LCFramePacing", b"updateLinkForView:", b"setPreferredFrameRateRange:"):
+        for marker in (b"LCFramePacing", b"updateLinkForView:actionHandler:",
+                       b"updateLinkForWindowScene:actionHandler:", b"setPreferredFrameRateRange:"):
             assert marker in shared, marker
         print("OK: ProMotion configuration in both hosts and window observer in shared runtime")
         shader = ipa.read(ui + "default.metallib")

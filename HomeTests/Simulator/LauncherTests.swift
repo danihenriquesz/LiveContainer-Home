@@ -209,7 +209,7 @@ final class LauncherTests: XCTestCase {
         picture("GlassFolder")
     }
 
-    func testWindowFramePreferences() {
+    func testFramePreferencesInTwoWindows() {
         start(["-frameCheck"])
         let result = app.staticTexts["frame.check"]
         XCTAssertTrue(result.waitForExistence(timeout: 10))
