@@ -60,7 +60,7 @@ O perfil é guardado por instalação da app e aplica-se a todos os seus content
 
 A compilação da Home produz apenas **LiveContainer-Home.ipa**. Faz uma cópia dos dados, usa o mesmo método de assinatura e mantém as extensões para a multitarefa. As versões anteriores continuam na secção **Releases**.
 
-Na branch `feature/home-folders`, o workflow **Home folders and resume** testa o Launcher em simuladores com iOS 18 e 26 e verifica o IPA. O artefacto de compilação inclui as somas SHA-256 e o código da revisão compilada, com o submódulo fixado.
+Na branch `feature/home-folders`, usa o workflow **LiveContainer Home** no Codemagic para compilar e verificar o IPA. Os workflows **Launcher tests iOS 18** e **Launcher tests iOS 26** testam o Launcher no simulador e guardam as capturas, sem gerar pacotes de instalação. A configuração do GitHub Actions fica disponível para execução manual.
 
 Para compilar numa cópia Git limpa em macOS com Xcode 26.3 ou posterior, inicializa os submódulos e executa `bash HomeBuild/build.sh`. Os testes de lógica também correm em Linux com Swift e Python 3 através de `bash HomeTests/run.sh`. A [lista de testes em dispositivo](HomeTests/DEVICE.md) identifica o que ainda exige verificação em iPhone ou iPad.
 

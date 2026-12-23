@@ -1,7 +1,7 @@
 name: Home folders and resume
 on:
-  push:
-    branches: [feature/home-folders]
+  # Home builds and simulator checks are run in Codemagic.
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
