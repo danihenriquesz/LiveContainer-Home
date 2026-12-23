@@ -215,6 +215,7 @@ struct LCHomeView: View {
                     page = 0
                     searching = true
                 }
+                .zIndex(1)
                 if showDock { dock(apps, metrics: dockMetrics, pages: plan.count) }
             }
         }

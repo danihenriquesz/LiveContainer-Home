@@ -215,7 +215,7 @@ struct LCHomePageControl: View {
                 .scaleEffect(showing || reduceMotion ? 1 : 0.8)
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.17), value: showing)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, style == .glass ? 9 : 12)
         .frame(minWidth: 78, minHeight: 30)
         .background {
             LCHomeSurface(style: style, role: .indicator, shape: Capsule(), darkInk: darkInk,
@@ -226,6 +226,7 @@ struct LCHomePageControl: View {
         .offset(x: moving ? activity.offset : 0)
         .animation(activity.engaged ? nil : spring, value: activity.engaged)
         .frame(minHeight: 44)
+        .contentShape(Rectangle())
         .overlay {
             // The accessibility element is the actual 44 pt UIKit control.
             // Optical layers can draw a wallpaper much larger than its bounds.

@@ -221,7 +221,11 @@ struct LauncherFixture: App {
                     linkResult = LCCheckFrameLinks(scene)
                     return
                 }
-                if !checkingLinks, let icon = folder(window) {
+                if !checkingLinks, let icon = folder(window), let scene = window.windowScene,
+                   scene.activationState == .foregroundActive {
+                    let result = LCCheckFrameLinks(scene)
+                    NSLog("FrameCheck preflight %@", result)
+                    guard result == "OK" else { return }
                     icon.reveal(editing: true)
                     try? await Task.sleep(nanoseconds: 2_500_000_000)
                     let ready = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Documents/preview.ready")

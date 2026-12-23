@@ -57,9 +57,18 @@ API_AVAILABLE(ios(18.0))
     }
     UIUpdateLink *link = [self.links objectForKey:window];
     if (!link) {
-        link = [UIUpdateLink updateLinkForView:window];
-        // No callback, display timer or continuous redraw. Express a preference
-        // only for updates UIKit is already producing in this visible window.
+        // A UIWindow is the root of its hierarchy. Bind to the scene
+        // directly, including when a guest replaces its root controller.
+        // Legacy windows without scenes use an attached content view.
+        if (window.windowScene) {
+            link = [UIUpdateLink updateLinkForWindowScene:window.windowScene];
+        } else {
+            UIView *content = window.rootViewController.viewIfLoaded;
+            if (content.window != window) return;
+            link = [UIUpdateLink updateLinkForView:content];
+        }
+        if (!link) return;
+        // Express a preference only for updates UIKit already produces.
         link.requiresContinuousUpdates = NO;
         [self.links setObject:link forKey:window];
     }

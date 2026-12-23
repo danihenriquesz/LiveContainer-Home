@@ -5,6 +5,7 @@
 
 NSString *LCCheckFrameLinks(UIWindowScene *scene) {
     if (@available(iOS 18.0, *)) {
+        NSLog(@"FrameCheck creating test windows");
         LCFramePacing *observer = [LCFramePacing new];
         UIWindow *a = [[UIWindow alloc] initWithWindowScene:scene];
         UIWindow *b = [[UIWindow alloc] initWithWindowScene:scene];
@@ -17,7 +18,9 @@ NSString *LCCheckFrameLinks(UIWindowScene *scene) {
             window.userInteractionEnabled = NO;
             window.hidden = NO;
         }
+        NSLog(@"FrameCheck [observer applyPeak:120 to:a];");
         [observer applyPeak:120 to:a];
+        NSLog(@"FrameCheck [observer applyPeak:120 to:b];");
         [observer applyPeak:120 to:b];
         UIUpdateLink *link = [observer.links objectForKey:a];
         UIUpdateLink *other = [observer.links objectForKey:b];
@@ -25,15 +28,19 @@ NSString *LCCheckFrameLinks(UIWindowScene *scene) {
             return @"Expected two independent, non-continuous UIKit links";
         if (link.preferredFrameRateRange.preferred != 120)
             return [NSString stringWithFormat:@"Initial preference was %g", link.preferredFrameRateRange.preferred];
+        NSLog(@"FrameCheck [observer applyPeak:80 to:a];");
         [observer applyPeak:80 to:a];
         if ([observer.links objectForKey:a] != link || link.preferredFrameRateRange.preferred != 80)
             return [NSString stringWithFormat:@"Reconfigured preference was %g", link.preferredFrameRateRange.preferred];
+        NSLog(@"FrameCheck a.hidden = YES;");
         a.hidden = YES;
         if (link.enabled || !other.enabled || [observer.links objectForKey:a])
             return @"Hiding the first window did not stop its own UIUpdateLink independently";
+        NSLog(@"FrameCheck [observer applyPeak:0 to:b];");
         [observer applyPeak:0 to:b];
         b.hidden = YES;
         if (other.enabled || observer.links.count) return @"Retained an active link after suspension";
+        NSLog(@"FrameCheck return @OK;");
         return @"OK";
     }
     return @"The test requires iOS 18 or later";

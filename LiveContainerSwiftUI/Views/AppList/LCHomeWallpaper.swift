@@ -34,36 +34,41 @@ struct LCHomeWallpaper: View {
     let image: UIImage?
     let dim: Double
 
-    var body: some View {
-        GeometryReader { proxy in
-            let size = proxy.size
+    // A single set of drawing coordinates keeps the visible background and
+    // both glass samples aligned. No wallpaper-sized SwiftUI subviews extend
+    // beyond the Dock into the accessibility frames of other controls.
+    func paint(in context: inout GraphicsContext, size: CGSize) {
+        let bounds = CGRect(origin: .zero, size: size)
+        guard !bounds.isEmpty else { return }
+        if theme == .photo, let image, image.size.width > 0, image.size.height > 0 {
+            let ratio = max(size.width / image.size.width, size.height / image.size.height)
+            let width = image.size.width * ratio
+            let height = image.size.height * ratio
+            context.draw(Image(uiImage: image), in: CGRect(x: bounds.midX - width / 2,
+                y: bounds.midY - height / 2, width: width, height: height))
+        } else {
             let scale = max(size.width, size.height)
             let colors = theme.colors
-            ZStack {
-                if theme == .photo, let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: size.width, height: size.height)
-                } else {
-                    LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Circle()
-                        .fill(LinearGradient(colors: [colors[2], colors[1].opacity(0.1)],
-                                             startPoint: .bottomLeading, endPoint: .topTrailing))
-                        .frame(width: scale * 1.28, height: scale * 1.28)
-                        .position(x: size.width * 1.07, y: size.height * 0.14)
-                    Circle()
-                        .fill(LinearGradient(colors: [colors[1].opacity(0.8), colors[0]],
-                                             startPoint: .top, endPoint: .center))
-                        .frame(width: scale * 1.42, height: scale * 1.42)
-                        .position(x: size.width * 0.29, y: size.height * 1.38)
-                }
-                Color.black.opacity(dim)
-            }
-            .frame(width: size.width, height: size.height)
-            .clipped()
+            context.fill(Path(bounds), with: .linearGradient(Gradient(colors: colors), startPoint: .zero,
+                endPoint: CGPoint(x: size.width, y: size.height)))
+            let top = CGRect(x: size.width * 1.07 - scale * 0.64, y: size.height * 0.14 - scale * 0.64,
+                             width: scale * 1.28, height: scale * 1.28)
+            context.fill(Path(ellipseIn: top), with: .linearGradient(
+                Gradient(colors: [colors[2], colors[1].opacity(0.1)]),
+                startPoint: CGPoint(x: top.minX, y: top.maxY), endPoint: CGPoint(x: top.maxX, y: top.minY)))
+            let bottom = CGRect(x: size.width * 0.29 - scale * 0.71, y: size.height * 1.38 - scale * 0.71,
+                                width: scale * 1.42, height: scale * 1.42)
+            context.fill(Path(ellipseIn: bottom), with: .linearGradient(
+                Gradient(colors: [colors[1].opacity(0.8), colors[0]]),
+                startPoint: CGPoint(x: bottom.midX, y: bottom.minY), endPoint: CGPoint(x: bottom.midX, y: bottom.midY)))
         }
-        .accessibilityHidden(true)
+        if dim > 0 { context.fill(Path(bounds), with: .color(.black.opacity(dim))) }
+    }
+
+    var body: some View {
+        Canvas(opaque: true) { context, size in paint(in: &context, size: size) }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

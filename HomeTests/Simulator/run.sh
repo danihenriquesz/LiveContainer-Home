@@ -48,11 +48,18 @@ test -s Products/Build/Products/Debug-iphonesimulator/Launcher.app/default.metal
 xcrun simctl install "$phone" Products/Build/Products/Debug-iphonesimulator/Launcher.app
 data=$(xcrun simctl get_app_container "$phone" "$bundle" data)
 test -d "$data" && rm -f "$data/Documents/preview.ready"
-xcrun simctl launch "$phone" "$bundle" -preview
+xcrun simctl launch --console "$phone" "$bundle" -preview > preview.log 2>&1 &
+previewpid=$!
 for _ in {1..60}; do
-    if [[ -f "$data/Documents/preview.ready" ]]; then break; fi
+    if [[ -f "$data/Documents/preview.ready" ]] || ! kill -0 "$previewpid" 2>/dev/null; then break; fi
     sleep 1
 done
+if [[ ! -f "$data/Documents/preview.ready" ]]; then
+    tail -60 preview.log | cut -c1-400
+    echo "Simulator failed the window and folder preflight"
+    exit 1
+fi
+grep FrameCheck preview.log || true
 xcrun simctl io "$phone" screenshot "$output/Preview.png"
 xcrun simctl terminate "$phone" "$bundle" || true
 

@@ -2,7 +2,7 @@ workflows:
   livecontainer-home:
     name: LiveContainer Home
     instance_type: mac_mini_m2
-    max_build_duration: 45
+    max_build_duration: 15
     environment:
       xcode: "27.2"
     scripts:
@@ -18,7 +18,7 @@ workflows:
   launcher-ios-26:
     name: Launcher tests iOS 26
     instance_type: mac_mini_m2
-    max_build_duration: 35
+    max_build_duration: 24
     environment:
       xcode: "26.3"
       vars:
@@ -39,7 +39,7 @@ workflows:
   launcher-ios-18:
     name: Launcher tests iOS 18
     instance_type: mac_mini_m2
-    max_build_duration: 35
+    max_build_duration: 24
     environment:
       xcode: "16.4"
       vars:

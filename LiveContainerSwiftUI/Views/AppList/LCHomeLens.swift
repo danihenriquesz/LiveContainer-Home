@@ -45,17 +45,16 @@ private struct LCHomeTransmission: View {
             let frame = proxy.frame(in: .global)
             let size = proxy.size
             let margin: CGFloat = 12
-            let region = Color.clear
-                .frame(width: size.width + 2 * margin, height: size.height + 2 * margin)
-                .overlay {
-                    canvas.wallpaper
-                        .frame(width: canvas.frame.width, height: canvas.frame.height)
-                        .offset(x: canvas.frame.midX - frame.midX, y: canvas.frame.midY - frame.midY)
-                }
-                .clipped()
-                .drawingGroup(opaque: true)
-                .blur(radius: dock ? 3.2 : 1.1, opaque: true)
-                .saturation(dock ? 1.24 : 1.10)
+            // Crop at draw time. GraphicsContext only renders this small
+            // texture, never a full-screen overlay or a copy of the icon grid.
+            let region = Canvas { context, regionSize in
+                context.translateBy(x: canvas.frame.minX - frame.midX + regionSize.width / 2,
+                                    y: canvas.frame.minY - frame.midY + regionSize.height / 2)
+                canvas.wallpaper.paint(in: &context, size: canvas.frame.size)
+            }
+            .frame(width: size.width + 2 * margin, height: size.height + 2 * margin)
+            .blur(radius: dock ? 2.45 : 1.0, opaque: true)
+            .saturation(dock ? 1.24 : 1.10)
             Group {
                 if #available(iOS 17.0, *), Self.hasShader {
                     let lens = ShaderFunction(library: .bundle(Self.bundle), name: "lcHomeLens")
