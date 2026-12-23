@@ -13,6 +13,8 @@ cc -std=gnu11 -Wall -Wextra -Werror HomeTests/model.c -o "$work/model-tests"
 "$work/model-tests"
 cc -std=gnu11 -Wall -Wextra -Werror HomeTests/session.c -o "$work/session-tests"
 "$work/session-tests"
+cc -std=gnu11 -Wall -Wextra -Werror HomeTests/refresh.c -o "$work/refresh-tests"
+"$work/refresh-tests"
 (
     if [[ $(uname -s) == Darwin ]]; then
         SDKROOT=$(xcrun --sdk iphoneos --show-sdk-path)

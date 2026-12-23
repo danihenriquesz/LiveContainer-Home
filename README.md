@@ -6,7 +6,13 @@ Uma versão independente do [LiveContainer](https://github.com/LiveContainer/Liv
 
 Toca em **Pesquisar** para iniciar uma pesquisa. Ao deslizar entre páginas, a lupa e o texto dão lugar aos pontos. A página atual fica realçada. Após uma pausa, a pesquisa volta a aparecer. Também podes arrastar a barra para a direita ou para a esquerda para percorrer várias páginas com um só gesto. Ao soltar, ficas na página escolhida. Com uma única página, a pesquisa continua disponível.
 
-Em **Personalizar → Estilo do ecrã principal**, escolhe **iOS 18** (predefinido) ou **iOS 26/27**. A pré-visualização acompanha o estilo e o fundo escolhidos. A opção 26/27 usa Liquid Glass a partir do iOS 26 e materiais translúcidos com reflexos nas versões anteriores. A barra respeita Reduzir movimento e Reduzir transparência. Com VoiceOver, usa os gestos de ajuste para mudar de página e o duplo toque para pesquisar.
+Em **Personalizar → Estilo do ecrã principal**, escolhe **iOS 18** (predefinido) ou **iOS 26/27**. A pré-visualização acompanha o estilo e o fundo escolhidos. No estilo 26/27, a Dock e a barra usam o fundo escolhido para simular vidro. O efeito de refração usa Metal a partir do iOS 17 e combina-se com Liquid Glass a partir do iOS 26. Em iOS 15 e 16 o efeito é mais simples. A barra respeita Reduzir movimento e Reduzir transparência. Com VoiceOver, usa os gestos de ajuste para mudar de página e o duplo toque para pesquisar.
+
+## ProMotion
+
+A partir do iOS 18, o LiveContainer pede ao sistema até 120 Hz durante as atualizações das janelas visíveis e ativas em ecrãs compatíveis. O pedido também se aplica à execução direta e às janelas de multitarefa. É suspenso em segundo plano, em modo de baixo consumo ou quando o dispositivo aquece demasiado. O ecrã em repouso continua a poder reduzir a frequência.
+
+O iOS decide a frequência efetiva. Uma app que produz 30 ou 60 imagens por segundo pode continuar a fazê-lo. O LiveContainer deixa intactos os ficheiros e os limites de renderização de cada app. Para medir a fluidez, compara a mesma deslocação numa app, em execução direta e em multitarefa, num iPhone ProMotion com o Instruments. O simulador permite verificar o aspeto e os gestos, mas não mede a frequência do painel.
 
 ## Nome e ícone
 

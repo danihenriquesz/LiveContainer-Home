@@ -9,6 +9,7 @@ struct LCHomeSurface<S: InsettableShape>: View {
     let role: LCHomeSurfaceRole
     let shape: S
     var darkInk = false
+    var lean: CGFloat = 0
 
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.colorSchemeContrast) private var contrast
@@ -21,6 +22,8 @@ struct LCHomeSurface<S: InsettableShape>: View {
         Group {
             if opaque {
                 shape.fill(Color(white: light ? 0.88 : 0.17))
+            } else if style == .glass && (role == .dock || role == .indicator) {
+                LCHomeLens(shape: shape, dock: role == .dock, darkInk: darkInk, contrast: stronger, lean: lean)
             } else if style == .glass {
                 glass
             } else {
@@ -53,13 +56,8 @@ struct LCHomeSurface<S: InsettableShape>: View {
     @ViewBuilder private var glass: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            if role == .folder || role == .field {
-                Color.clear.glassEffect(.regular, in: shape)
-                    .environment(\.colorScheme, light ? .light : .dark)
-            } else {
-                // Clear glass leaves wallpaper detail visible through the Dock.
-                shape.fill(shade).glassEffect(.clear, in: shape)
-            }
+            Color.clear.glassEffect(.regular, in: shape)
+                .environment(\.colorScheme, light ? .light : .dark)
         } else {
             opticalGlass
         }
@@ -69,18 +67,14 @@ struct LCHomeSurface<S: InsettableShape>: View {
     }
 
     private var shade: Color {
-        if role == .dock { return Color.white.opacity(stronger ? 0.17 : 0.045) }
         return (light ? Color.white : .black).opacity(stronger ? 0.34 : 0.12)
     }
 
     private var opticalGlass: some View {
-        // These highlights use the local bounds, so they follow the capsule
-        // continuously. No bitmap snapshots or per-frame wallpaper filtering.
-        let frosted = role == .folder || role == .field
-        return ZStack {
-            shape.fill(frosted ? Material.regular : .ultraThin)
+        ZStack {
+            shape.fill(.regularMaterial)
                 .environment(\.colorScheme, light ? .light : .dark)
-                .opacity(frosted ? 0.91 : (stronger ? 0.71 : 0.27))
+                .opacity(0.91)
             shape.fill(shade)
             shape.fill(LinearGradient(colors: [.white.opacity(0.12), .clear, .white.opacity(0.055)],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))

@@ -13,6 +13,7 @@ for target in Payload archive.xcarchive dist LiveContainer.ipa; do
 done
 bash HomeTests/run.sh
 xcodebuild -version
+bash HomeBuild/metal.sh
 xcodebuild clean archive -archivePath "$archive_path" -scheme "$scheme" \
     -project LiveContainer.xcodeproj -destination 'generic/platform=iOS' -configuration Release \
     -onlyUsePackageVersionsFromResolvedFile

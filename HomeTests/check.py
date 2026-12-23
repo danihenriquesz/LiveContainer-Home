@@ -77,7 +77,13 @@ home_view = (views / "AppList/LCHomeView.swift").read_text()
 assert "TabView(selection: $page)" in home_view and ".tabViewStyle(.page(" in home_view
 for removed in ("LCHomePager", "LCNavigationRefresh", "UIUpdateLink", "CADisplayLink", "preferredFrameRateRange"):
     assert removed not in tabs + home_view, removed
-print("OK: Home 1.0.0 paging and system-managed refresh")
+pacing = Path("LiveContainer/LCFramePacing.m").read_text()
+assert "requiresContinuousUpdates = NO" in pacing and "preferredFrameRateRange" in pacing
+assert "CADisplayLink" not in pacing and "requiresContinuousUpdates = YES" not in pacing
+assert "LCObserveFramePacing();" in Path("LiveContainer/LCBootstrap.m").read_text()
+for host in ("LiveContainer", "LiveProcess"):
+    assert plistlib.loads(Path(host, "Info.plist").read_bytes())["CADisableMinimumFrameDurationOnPhone"] is True
+print("OK: native paging, passive refresh requests and ProMotion keys in both hosts")
 
 
 def fixture(store, missing=None, home=True):

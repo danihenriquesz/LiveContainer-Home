@@ -6,13 +6,15 @@ work=$(mktemp -d)
 output="$PWD/SimulatorChecks"
 mkdir -p "$output"
 src=LiveContainerSwiftUI/Views/AppList
-cp "$src"/LCHome{Layout,PageMotion,PageControl,Surface,View,Wallpaper,FolderView,Drag,Appearance,AppearanceStore,HostAppearance}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
+cp "$src"/LCHomeLens.metal LiveContainer/LCFramePacing.{h,m} "$work"
+cp "$src"/LCHome{Layout,PageMotion,PageControl,Surface,Lens,View,Wallpaper,FolderView,Drag,Appearance,AppearanceStore,HostAppearance}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
 (
   cd "$work"
   xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 \
-      -target "$(uname -m)-apple-ios16.0-simulator" Launcher.swift LCHome*.swift
+      -target "$(uname -m)-apple-ios16.0-simulator" -import-objc-header LCFramePacing.h Launcher.swift LCHome*.swift
 )
 echo "Checked launcher against the simulator SDK"
+bash HomeBuild/metal.sh
 cp HomeTests/Simulator/fixture.py "$src/HomeAppearance.xcstrings" "$work"
 cp Resources/AppIcon{Classic,Grey}60x60@2x.png "$work/"
 mkdir "$work/Assets.xcassets"
@@ -42,6 +44,7 @@ fi
 wait "$bootpid" || { tail -10 boot.log; exit 1; }
 bundle=org.example.HomeCheck.Launcher
 xcrun simctl ui "$phone" appearance dark
+test -s Products/Build/Products/Debug-iphonesimulator/Launcher.app/default.metallib
 xcrun simctl install "$phone" Products/Build/Products/Debug-iphonesimulator/Launcher.app
 data=$(xcrun simctl get_app_container "$phone" "$bundle" data)
 test -d "$data" && rm -f "$data/Documents/preview.ready"

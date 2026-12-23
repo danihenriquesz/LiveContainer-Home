@@ -124,6 +124,7 @@ struct LCHomeView: View {
             matches: { app, term in
                 app.matchesHomeSearch(term)
             })
+        let wallpaper = LCHomeWallpaper(theme: theme, image: photo.image, dim: dim)
         return GeometryReader { proxy in
             let compact = proxy.size.height < 440
             let metrics = LCHomeDockMetrics(width: proxy.size.width,
@@ -138,8 +139,9 @@ struct LCHomeView: View {
             .padding(.top, compact ? 4 : (proxy.size.height > 740 ? 24 : 16))
             .padding(.bottom, !searching && showDock ? metrics.bottomPadding : (compact ? 4 : 8))
             .frame(width: proxy.size.width, height: proxy.size.height)
+            .environment(\.homeGlassCanvas, style == .glass ? LCHomeGlassCanvas(wallpaper, in: proxy, fullBleed: true) : nil)
         }
-        .background(LCHomeWallpaper(theme: theme, image: photo.image, dim: dim).ignoresSafeArea())
+        .background(wallpaper.ignoresSafeArea())
         .allowsHitTesting(openFolder == nil)
         .accessibilityHidden(openFolder != nil)
         .overlay {

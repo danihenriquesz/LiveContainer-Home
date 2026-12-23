@@ -329,35 +329,44 @@ struct LCHomeStyleSheet: View {
 
     private var preview: some View {
         let darkInk = theme == .photo && photo.brightness * (1 - dim) > 0.63
-        return LCHomeWallpaper(theme: theme, image: photo.image, dim: dim)
+        let wallpaper = LCHomeWallpaper(theme: theme, image: photo.image, dim: dim)
+        return wallpaper
             .frame(height: showDock ? 142 : 84)
             .overlay {
-                VStack(spacing: 12) {
-                    LCHomeSearchLabel()
-                        .foregroundColor(darkInk ? .black : .white)
-                        .padding(.horizontal, 12)
-                        .frame(minWidth: 78, minHeight: 30)
-                        .background { LCHomeSurface(style: style, role: .indicator, shape: Capsule(), darkInk: darkInk) }
-                    if showDock {
-                        HStack(spacing: 0) {
-                            ForEach(LCHomeShortcut.allCases, id: \.self) { shortcut in
-                                LCHomeShortcutIcon(symbol: shortcut.symbol, colors: shortcut.colors,
-                                                   size: style == .glass ? 45 : 42, style: style)
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                        .frame(maxWidth: 300, minHeight: 72)
-                        .background {
-                            LCHomeSurface(style: style, role: .dock, shape: RoundedRectangle(
-                                cornerRadius: 29, style: .continuous), darkInk: darkInk)
-                        }
-                        .padding(.horizontal, 10)
-                    }
+                GeometryReader { proxy in
+                    previewControls(darkInk: darkInk)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .environment(\.homeGlassCanvas, LCHomeGlassCanvas(wallpaper, in: proxy, fullBleed: false))
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("lc.home.preview".loc)
             .accessibilityValue(style.title)
+    }
+
+    private func previewControls(darkInk: Bool) -> some View {
+        VStack(spacing: 12) {
+            LCHomeSearchLabel()
+                .foregroundColor(darkInk ? .black : .white)
+                .padding(.horizontal, 12)
+                .frame(minWidth: 78, minHeight: 30)
+                .background { LCHomeSurface(style: style, role: .indicator, shape: Capsule(), darkInk: darkInk) }
+            if showDock {
+                HStack(spacing: 0) {
+                    ForEach(LCHomeShortcut.allCases, id: \.self) { shortcut in
+                        LCHomeShortcutIcon(symbol: shortcut.symbol, colors: shortcut.colors,
+                                           size: style == .glass ? 45 : 42, style: style)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+                .frame(maxWidth: 300, minHeight: 72)
+                .background {
+                    LCHomeSurface(style: style, role: .dock, shape: RoundedRectangle(
+                        cornerRadius: 29, style: .continuous), darkInk: darkInk)
+                }
+                .padding(.horizontal, 10)
+            }
+        }
     }
 }

@@ -75,6 +75,16 @@ def verify_appearance(path):
             for size in ("60x60@2x.png", "76x76@2x~ipad.png"):
                 assert ipa.read(ROOT + icon + size).startswith(b"\x89PNG")
         ui = ROOT + "Frameworks/LiveContainerSwiftUI.framework/"
+        for target in ("", "PlugIns/LiveProcess.appex/"):
+            metadata = plistlib.loads(ipa.read(ROOT + target + "Info.plist"))
+            assert metadata.get("CADisableMinimumFrameDurationOnPhone") is True
+        shared = ipa.read(ROOT + "Frameworks/LiveContainerShared.framework/LiveContainerShared")
+        for marker in (b"LCFramePacing", b"updateLinkForView:", b"setPreferredFrameRateRange:"):
+            assert marker in shared, marker
+        print("OK: ProMotion configuration in both hosts and window observer in shared runtime")
+        shader = ipa.read(ui + "default.metallib")
+        assert shader.startswith(b"MTLB") and b"lcHomeLens" in shader
+        print("OK: compiled Home refraction shader in the launcher framework")
         binary = ipa.read(ui + "LiveContainerSwiftUI")
         for marker in (b"LCHomeLauncherStyle", b"LCHomeAppearance.v1", b"shortcuts://create-shortcut", b"setAlternateIconName:completionHandler:"):
             assert marker in binary, marker

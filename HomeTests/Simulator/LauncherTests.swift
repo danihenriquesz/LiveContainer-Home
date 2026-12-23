@@ -194,6 +194,28 @@ final class LauncherTests: XCTestCase {
         picture("GlassFolder")
     }
 
+    func testGlassTransmission() {
+        start(["-glass", "-optics", "-footer"])
+        let search = control("search")
+        let right = control("settings")
+        XCTAssertTrue(right.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.frame.midX, app.frame.midX, accuracy: 1)
+        XCTAssertLessThan(search.frame.maxY, right.frame.minY)
+        XCTAssertEqual(right.frame.midX / app.frame.width, 0.83, accuracy: 0.015)
+        XCTAssertTrue(search.isHittable && right.isHittable)
+        Thread.sleep(forTimeInterval: 0.8)
+        picture("GlassOptics")
+        slideBar(32)
+        XCTAssertEqual(search.value as? String, "2 / 2")
+        picture("GlassOpticsDots")
+        app.terminate()
+        start(["-glass", "-light", "-footer"])
+        Thread.sleep(forTimeInterval: 0.8)
+        picture("GlassLight")
+        control("search").tap()
+        XCTAssertTrue(control("searchField").waitForExistence(timeout: 6))
+    }
+
     func testGlassSwipe() {
         start(["-glass", "-footer"])
         picture("GlassHome")

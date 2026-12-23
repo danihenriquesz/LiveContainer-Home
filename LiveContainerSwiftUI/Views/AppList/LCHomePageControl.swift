@@ -80,7 +80,8 @@ final class LCHomePageActivity: ObservableObject {
         scrub = gesture
         guard gesture.moved, gesture.count > 1 else { return }
         engage()
-        offset = LCHomeScrub.offset(delta.x)
+        let nextOffset = LCHomeScrub.offset(delta.x)
+        if nextOffset != offset { offset = nextOffset }
         if gesture.page != previous {
             feedback.selectionChanged()
             feedback.prepare()
@@ -213,7 +214,8 @@ struct LCHomePageControl: View {
         .padding(.horizontal, 12)
         .frame(minWidth: 78, minHeight: 30)
         .background {
-            LCHomeSurface(style: style, role: .indicator, shape: Capsule(), darkInk: darkInk)
+            LCHomeSurface(style: style, role: .indicator, shape: Capsule(), darkInk: darkInk,
+                          lean: moving ? activity.offset / 17 : 0)
                 .scaleEffect(x: moving ? 1.10 : 1, y: moving ? 0.94 : 1)
                 .animation(spring, value: moving)
         }

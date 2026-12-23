@@ -102,6 +102,7 @@ struct LauncherFixture: App {
     @State private var editing: LCHomeEditTarget?
 
     init() {
+        LCObserveFramePacing()
         let defaults = UserDefaults.standard
         if !CommandLine.arguments.contains("-restore") {
             let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -148,6 +149,41 @@ struct LauncherFixture: App {
                     context.fill(CGRect(origin: .zero, size: size))
                 }
                 try! color.write(to: base.appendingPathComponent("LCHomeWallpaper.jpg"))
+                defaults.set("photo", forKey: "LCHomeTheme")
+                defaults.set(0.0, forKey: "LCHomeDim")
+            }
+            if CommandLine.arguments.contains("-optics") {
+                // A fixed diagonal through the pill and the space between dock
+                // icons reveals incorrect crop origins or a flat overlay.
+                try! FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+                let size = CGSize(width: 390, height: 844)
+                let data = UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 1) { context in
+                    let cg = context.cgContext
+                    let colors = [UIColor(red: 0.075, green: 0.080, blue: 0.13, alpha: 1).cgColor,
+                                  UIColor(red: 0.33, green: 0.34, blue: 0.45, alpha: 1).cgColor,
+                                  UIColor(red: 0.81, green: 0.78, blue: 0.73, alpha: 1).cgColor]
+                    let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                                              colors: colors as CFArray, locations: [0, 0.62, 1])!
+                    cg.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 680), end: CGPoint(x: 390, y: 820),
+                                          options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    let path = UIBezierPath()
+                    path.move(to: CGPoint(x: 390, y: 450))
+                    path.addCurve(to: CGPoint(x: 208, y: 844), controlPoint1: CGPoint(x: 377, y: 570),
+                                  controlPoint2: CGPoint(x: 138, y: 640))
+                    cg.saveGState()
+                    let boundary = UIBezierPath(cgPath: path.cgPath)
+                    boundary.addLine(to: CGPoint(x: 390, y: 844))
+                    boundary.close()
+                    boundary.addClip()
+                    cg.drawLinearGradient(gradient, start: CGPoint(x: 120, y: 850), end: CGPoint(x: 377, y: 650),
+                                          options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+                    cg.restoreGState()
+                    cg.setShadow(offset: .zero, blur: 5, color: UIColor.white.cgColor)
+                    UIColor.white.withAlphaComponent(0.78).setStroke()
+                    path.lineWidth = 0.8
+                    path.stroke()
+                }
+                try! data.write(to: support.appendingPathComponent("LCHomeWallpaper.jpg"))
                 defaults.set("photo", forKey: "LCHomeTheme")
                 defaults.set(0.0, forKey: "LCHomeDim")
             }
