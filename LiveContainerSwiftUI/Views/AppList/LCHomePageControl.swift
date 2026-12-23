@@ -83,18 +83,21 @@ final class LCHomePageActivity: ObservableObject {
         let nextOffset = LCHomeScrub.offset(delta.x)
         if nextOffset != offset { offset = nextOffset }
         if gesture.page != previous {
+            preview = gesture.page
             feedback.selectionChanged()
             feedback.prepare()
             select(gesture.page)
         }
     }
 
-    func finish(inside: Bool, search: () -> Void) {
+    func finish(inside: Bool, commit: (Int) -> Void, search: () -> Void) {
         guard let gesture = scrub else { return }
         let tap = inside && !gesture.moved && !gesture.rejected && !engaged
         hold?.cancel()
         hold = nil
+        if gesture.moved { commit(gesture.page) }
         scrub = nil
+        preview = nil
         engaged = false
         offset = 0
         if tap { reset(); search() }
@@ -225,8 +228,8 @@ struct LCHomePageControl: View {
         .overlay {
             LCHomeBarTouch(begin: {
                 activity.begin(page: current, count: plan.count, rtl: direction == .rightToLeft)
-            }, move: { activity.move($0, select: select) },
-               end: { activity.finish(inside: $0, search: search) })
+            }, move: { activity.move($0, select: scrubToPage) },
+               end: { activity.finish(inside: $0, commit: scrubToPage, search: search) })
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("lc.home.search".loc)
@@ -246,6 +249,17 @@ struct LCHomePageControl: View {
         .onChange(of: plan.count) { _ in activity.reset() }
         .onChange(of: phase) { if $0 != .active { activity.reset() } }
         .onDisappear { activity.reset() }
+    }
+
+    // A native animated page turn on iOS 18 may finish after the next two
+    // crossings and write its old destination into the binding. While the
+    // finger owns the bar, follow its page directly and recheck on lift.
+    // Regular page swipes, dot transitions and the capsule spring stay animated.
+    private func scrubToPage(_ next: Int) {
+        guard next != page, next >= 0, next < plan.count else { return }
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) { page = next }
     }
 
     private func select(_ next: Int) {

@@ -157,6 +157,21 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(search.value as? String, "1 / 4")
     }
 
+    func testGlassFourPageScrub() {
+        start(["-four", "-glass"])
+        let search = control("search")
+        slideBar(60)
+        XCTAssertEqual(search.value as? String, "4 / 4")
+        XCTAssertTrue(control("more").waitForExistence(timeout: 5))
+        // A previous page animation must never take back ownership on idle.
+        Thread.sleep(forTimeInterval: 1.65)
+        XCTAssertEqual(search.value as? String, "4 / 4")
+        slideBar(-60)
+        XCTAssertEqual(search.value as? String, "1 / 4")
+        XCTAssertTrue(folder.waitForExistence(timeout: 6))
+        XCTAssertFalse(control("searchField").exists)
+    }
+
     func testOnePageBar() {
         start(["-one"])
         slideBar(55)
