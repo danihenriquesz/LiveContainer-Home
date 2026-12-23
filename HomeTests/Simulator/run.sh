@@ -55,7 +55,23 @@ for _ in {1..60}; do
     sleep 1
 done
 if [[ ! -f "$data/Documents/preview.ready" ]]; then
+    cp preview.log "$output/preview.log"
     tail -60 preview.log | cut -c1-400
+    # Simulator crash reports may appear shortly after the process exits.
+    for _ in {1..15}; do
+        if compgen -G "$HOME/Library/Logs/DiagnosticReports/Launcher*.ips" >/dev/null; then break; fi
+        sleep 1
+    done
+    python3 - <<'REPORT'
+from pathlib import Path
+import json
+reports = sorted((Path.home() / "Library/Logs/DiagnosticReports").glob("Launcher*.ips"), key=lambda f: f.stat().st_mtime)
+if reports:
+    crash = json.loads(reports[-1].read_text().split("\n", 1)[1])
+    print("Test app crash", crash.get("exception"), crash.get("termination"))
+    for item in crash["threads"][crash["faultingThread"]]["frames"][:16]:
+        print(crash["usedImages"][item["imageIndex"]]["name"], item.get("symbol"), item.get("symbolLocation"))
+REPORT
     echo "Simulator failed the window and folder preflight"
     exit 1
 fi

@@ -1,9 +1,10 @@
 // Compile the actual observer inside this test translation unit so its
 // private link table never needs to be exposed in the device build.
 #import "FrameCheck.h"
+#define LC_FRAME_CHECK(step) NSLog(@"FrameCheck %s", step)
 #import "LCFramePacing.m"
 
-NSString *LCCheckFrameLinks(UIWindowScene *scene) {
+static NSString *CheckVisibleWindows(UIWindowScene *scene) {
     if (@available(iOS 18.0, *)) {
         NSLog(@"FrameCheck creating test windows");
         LCFramePacing *observer = [LCFramePacing new];
@@ -44,4 +45,13 @@ NSString *LCCheckFrameLinks(UIWindowScene *scene) {
         return @"OK";
     }
     return @"The test requires iOS 18 or later";
+}
+
+NSString *LCCheckFrameLinks(UIWindowScene *scene) {
+    @try {
+        return CheckVisibleWindows(scene);
+    } @catch (NSException *exception) {
+        NSLog(@"FrameCheck %@ %@", exception.name, exception.reason);
+        return exception.reason ?: exception.name;
+    }
 }

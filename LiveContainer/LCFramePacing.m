@@ -7,6 +7,10 @@
 
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000 && !TARGET_OS_MACCATALYST
 
+#ifndef LC_FRAME_CHECK
+#define LC_FRAME_CHECK(step) ((void)0)
+#endif
+
 API_AVAILABLE(ios(18.0))
 @interface LCFramePacing : NSObject
 @property(nonatomic, strong) NSHashTable<UIWindow *> *windows;
@@ -60,20 +64,32 @@ API_AVAILABLE(ios(18.0))
         // A UIWindow is the root of its hierarchy. Bind to the scene
         // directly, including when a guest replaces its root controller.
         // Legacy windows without scenes use an attached content view.
+        // Attach an action before enabling. The weak capture also covers
+        // removal without a hide notification. Never drive a redraw here.
+        __weak UIWindow *owner = window;
+        void (^action)(UIUpdateLink *, UIUpdateInfo *) = ^(UIUpdateLink *current, UIUpdateInfo *info) {
+            if (!owner) current.enabled = NO;
+        };
+        LC_FRAME_CHECK("attach");
         if (window.windowScene) {
-            link = [UIUpdateLink updateLinkForWindowScene:window.windowScene];
+            link = [UIUpdateLink updateLinkForWindowScene:window.windowScene actionHandler:action];
         } else {
             UIView *content = window.rootViewController.viewIfLoaded;
             if (content.window != window) return;
-            link = [UIUpdateLink updateLinkForView:content];
+            link = [UIUpdateLink updateLinkForView:content actionHandler:action];
         }
         if (!link) return;
         // Express a preference only for updates UIKit already produces.
+        LC_FRAME_CHECK("non-continuous");
         link.requiresContinuousUpdates = NO;
+        LC_FRAME_CHECK("retain");
         [self.links setObject:link forKey:window];
     }
+    LC_FRAME_CHECK("range");
     link.preferredFrameRateRange = CAFrameRateRangeMake(60, peak, peak);
-    link.enabled = YES;
+    LC_FRAME_CHECK("enable");
+    if (!link.enabled) link.enabled = YES;
+    LC_FRAME_CHECK("active");
 }
 
 - (void)changed:(NSNotification *)note {
