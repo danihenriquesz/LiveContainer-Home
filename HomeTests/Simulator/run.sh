@@ -6,12 +6,12 @@ work=$(mktemp -d)
 output="$PWD/SimulatorChecks"
 mkdir -p "$output"
 src=LiveContainerSwiftUI/Views/AppList
-cp "$src"/LCHomeLens.metal LiveContainer/LCFramePacing.{h,m} "$work"
+cp "$src"/LCHomeLens.metal LiveContainer/LCFramePacing.{h,m} HomeTests/Simulator/FrameCheck.{h,m} "$work"
 cp "$src"/LCHome{Layout,PageMotion,PageControl,Surface,Lens,View,Wallpaper,FolderView,Drag,Appearance,AppearanceStore,HostAppearance}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
 (
   cd "$work"
   xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 \
-      -target "$(uname -m)-apple-ios16.0-simulator" -import-objc-header LCFramePacing.h Launcher.swift LCHome*.swift
+      -target "$(uname -m)-apple-ios16.0-simulator" -import-objc-header FrameCheck.h Launcher.swift LCHome*.swift
 )
 echo "Checked launcher against the simulator SDK"
 bash HomeBuild/metal.sh
@@ -56,10 +56,12 @@ done
 xcrun simctl io "$phone" screenshot "$output/Preview.png"
 xcrun simctl terminate "$phone" "$bundle" || true
 
-result=0
+set +e
 xcodebuild test-without-building "${args[@]}" -parallel-testing-enabled NO \
-    -resultBundlePath Result.xcresult > smoke.log 2>&1 || result=$?
-grep -Ei 'error:|test case |test suite |testing failed|executed [0-9]|TEST (FAILED|SUCCEEDED)' smoke.log | cut -c1-400 | tail -65 || true
+    -resultBundlePath Result.xcresult 2>&1 | tee smoke.log | \
+    awk '/[Ee]rror:|Test Case |Test Suite |Testing failed|Executed [0-9]|TEST (FAILED|SUCCEEDED)/ {print substr($0,1,400); fflush()}'
+result=${PIPESTATUS[0]}
+set -e
 if [[ $result != 0 ]]; then tail -20 smoke.log | cut -c1-350; fi
 if [[ -d Result.xcresult ]]; then
     xcrun xcresulttool export attachments --path Result.xcresult --output-path "$output/Tests" >/dev/null || true

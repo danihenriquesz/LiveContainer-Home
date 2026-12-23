@@ -12,6 +12,7 @@ API_AVAILABLE(ios(18.0))
 @property(nonatomic, strong) NSHashTable<UIWindow *> *windows;
 @property(nonatomic, strong) NSMapTable<UIWindow *, UIUpdateLink *> *links;
 @property(nonatomic) BOOL suspended;
+- (void)applyPeak:(int)peak to:(UIWindow *)window;
 @end
 
 @implementation LCFramePacing
@@ -46,6 +47,10 @@ API_AVAILABLE(ios(18.0))
     UIScreen *screen = scene.screen ?: window.screen;
     int peak = LCPreferredRefresh((int)screen.maximumFramesPerSecond, active, process.lowPowerModeEnabled,
                                   process.thermalState >= NSProcessInfoThermalStateSerious);
+    [self applyPeak:peak to:window];
+}
+
+- (void)applyPeak:(int)peak to:(UIWindow *)window {
     if (!peak) {
         [self stop:window];
         return;

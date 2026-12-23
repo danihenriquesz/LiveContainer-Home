@@ -148,6 +148,8 @@ struct LauncherFixture: App {
                     UIColor(red: 0.94, green: 0.89, blue: 0.83, alpha: 1).setFill()
                     context.fill(CGRect(origin: .zero, size: size))
                 }
+                let light = LCHomeWallpaperSample(UIImage(data: color)!)
+                precondition((0.85...0.96).contains(light.brightness))
                 try! color.write(to: base.appendingPathComponent("LCHomeWallpaper.jpg"))
                 defaults.set("photo", forKey: "LCHomeTheme")
                 defaults.set(0.0, forKey: "LCHomeDim")
@@ -183,6 +185,8 @@ struct LauncherFixture: App {
                     path.lineWidth = 0.8
                     path.stroke()
                 }
+                let optics = LCHomeWallpaperSample(UIImage(data: data)!)
+                precondition(optics.brightness > 0.05 && optics.brightness < 0.63)
                 try! data.write(to: support.appendingPathComponent("LCHomeWallpaper.jpg"))
                 defaults.set("photo", forKey: "LCHomeTheme")
                 defaults.set(0.0, forKey: "LCHomeDim")
@@ -199,6 +203,7 @@ struct LauncherFixture: App {
     // real folder once before starting XCUITest, so simctl can also capture
     // the layout independently of the test runner.
     @MainActor private func preview() async {
+        if CommandLine.arguments.contains("-optics") { precondition(LCCheckFrameLinks()) }
         guard CommandLine.arguments.contains("-preview") else { return }
         func folder(_ root: UIView) -> LCHomeFolderIcon? {
             if let icon = root as? LCHomeFolderIcon, !icon.bounds.isEmpty { return icon }

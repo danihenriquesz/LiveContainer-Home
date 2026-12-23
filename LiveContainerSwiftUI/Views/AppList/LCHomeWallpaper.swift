@@ -104,7 +104,7 @@ private enum LCHomePhoto {
 
 // Sample the center of the lower part of a custom wallpaper just once, off
 // the main thread. The dim slider can then change contrast without decoding it.
-private struct LCHomeWallpaperSample {
+struct LCHomeWallpaperSample {
     let image: UIImage
     let brightness: Double
 
@@ -114,18 +114,28 @@ private struct LCHomeWallpaperSample {
         let width = CGFloat(source.width)
         let height = CGFloat(source.height)
         let region = CGRect(x: width * 0.41, y: height * 0.69, width: width * 0.18, height: height * 0.18)
+        // Explicit sRGB and RGBA bytes keep the contrast decision independent
+        // of a display's grayscale conversion and internal row alignment.
+        let side = 8
+        var rgba = [UInt8](repeating: 0, count: side * side * 4)
         guard let band = source.cropping(to: region.integral),
-              let context = CGContext(data: nil, width: 3, height: 3, bitsPerComponent: 8,
-                  bytesPerRow: 4, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
-              let data = context.data else { brightness = 0; return }
-        context.interpolationQuality = .high
-        context.draw(band, in: CGRect(x: 0, y: 0, width: 3, height: 3))
-        let pixels = data.assumingMemoryBound(to: UInt8.self)
-        var total = 0
-        for row in 0..<3 {
-            for col in 0..<3 { total += Int(pixels[4 * row + col]) }
+              let space = CGColorSpace(name: CGColorSpace.sRGB) else { brightness = 0; return }
+        let drawn = rgba.withUnsafeMutableBytes { buffer -> Bool in
+            let format = CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+            guard let context = CGContext(data: buffer.baseAddress, width: side, height: side,
+                                          bitsPerComponent: 8, bytesPerRow: side * 4,
+                                          space: space, bitmapInfo: format) else { return false }
+            context.interpolationQuality = .high
+            context.draw(band, in: CGRect(x: 0, y: 0, width: side, height: side))
+            context.flush()
+            return true
         }
-        brightness = Double(total) / (9 * 255)
+        guard drawn else { brightness = 0; return }
+        var total = 0
+        for i in stride(from: 0, to: rgba.count, by: 4) {
+            total += 2126 * Int(rgba[i]) + 7152 * Int(rgba[i + 1]) + 722 * Int(rgba[i + 2])
+        }
+        brightness = Double(total) / Double(side * side * 255 * 10000)
     }
 }
 

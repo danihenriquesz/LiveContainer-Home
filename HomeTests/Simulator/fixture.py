@@ -51,7 +51,7 @@ for name, kind, ext, product in [
         files.append(add("PBXBuildFile", fileRef=ref))
     resources = []
     if not is_test:
-        for path, file_type in [("LCHomeLens.metal", "sourcecode.metal"), ("LCFramePacing.m", "sourcecode.c.objc")]:
+        for path, file_type in [("LCHomeLens.metal", "sourcecode.metal"), ("FrameCheck.m", "sourcecode.c.objc")]:
             ref = add("PBXFileReference", path=path, lastKnownFileType=file_type, sourceTree="<group>")
             sources.append(ref)
             files.append(add("PBXBuildFile", fileRef=ref))
@@ -73,7 +73,7 @@ for name, kind, ext, product in [
                     remoteGlobalIDString=targets[0], remoteInfo="Launcher")
         dependencies.append(add("PBXTargetDependency", target=targets[0], targetProxy=proxy))
     else:
-        settings.update(CLANG_ENABLE_OBJC_ARC="YES", SWIFT_OBJC_BRIDGING_HEADER="LCFramePacing.h",
+        settings.update(CLANG_ENABLE_OBJC_ARC="YES", SWIFT_OBJC_BRIDGING_HEADER="FrameCheck.h",
                         INFOPLIST_KEY_CADisableMinimumFrameDurationOnPhone="YES",
                         ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",
                         ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES="AppIconClassic AppIconGrey",
