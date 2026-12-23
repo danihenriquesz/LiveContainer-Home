@@ -6,7 +6,7 @@ work=$(mktemp -d)
 output="$PWD/SimulatorChecks"
 mkdir -p "$output"
 src=LiveContainerSwiftUI/Views/AppList
-cp "$src"/LCHome{Layout,View,Wallpaper,FolderView,Drag,Appearance,AppearanceStore,HostAppearance}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
+cp "$src"/LCHome{Layout,PageMotion,PageControl,Surface,View,Wallpaper,FolderView,Drag,Appearance,AppearanceStore,HostAppearance}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
 (
   cd "$work"
   xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 \
@@ -18,11 +18,14 @@ cp Resources/AppIcon{Classic,Grey}60x60@2x.png "$work/"
 mkdir "$work/Assets.xcassets"
 cp -R Resources/Assets.xcassets/{Contents.json,AppIcon*.appiconset} "$work/Assets.xcassets/"
 phone=$(xcrun simctl list devices available -j | python3 -c '
-import json,sys
+import json,os,sys
 data=json.load(sys.stdin)["devices"]
 available=[(platform,device) for platform,devices in data.items() if "iOS-" in platform for device in devices if "iPhone" in device["name"]]
-assert available, "No available iPhone simulator"
-platform, device = max(available, key=lambda pair: ("iOS-18-5" in pair[0], "iOS-18" in pair[0], pair[1]["name"]=="iPhone 16e", pair[1]["name"]))
+major = os.environ.get("HOME_TEST_IOS")
+if major:
+    available = [pair for pair in available if ("iOS-" + major + "-") in pair[0]]
+assert available, f"No available iPhone simulator for {major}"
+platform, device = max(available, key=lambda pair: ("iOS-18-5" in pair[0], "iOS-18" in pair[0], pair[1]["name"]=="iPhone 16e", pair[1]["name"]=="iPhone 16", pair[0], pair[1]["name"]))
 print(platform, device["name"], file=sys.stderr)
 print(device["udid"])')
 echo "Testing the launcher on $phone"

@@ -126,6 +126,88 @@ final class LauncherTests: XCTestCase {
         picture("HostIcons")
     }
 
+    func slideBar(_ distance: CGFloat) {
+        let start = center(control("search"))
+        start.press(forDuration: 0.24, thenDragTo: start.withOffset(CGVector(dx: distance, dy: 0)),
+                    withVelocity: .slow, thenHoldForDuration: 0.22)
+    }
+
+    func testBarScrubbing() {
+        start(["-four", "-light"])
+        let search = control("search")
+        XCTAssertEqual(search.value as? String, "1 / 4")
+        picture("SearchRest")
+        slideBar(60)
+        picture("DotsRight")
+        XCTAssertEqual(search.value as? String, "4 / 4")
+        XCTAssertFalse(control("searchField").exists)
+        XCTAssertTrue(control("more").waitForExistence(timeout: 5))
+        slideBar(-19)
+        XCTAssertEqual(search.value as? String, "3 / 4")
+        slideBar(-60)
+        picture("DotsLeft")
+        XCTAssertEqual(search.value as? String, "1 / 4")
+        XCTAssertTrue(folder.waitForExistence(timeout: 6))
+        XCTAssertFalse(control("searchField").exists)
+        Thread.sleep(forTimeInterval: 1.65)
+        picture("SearchReturned")
+        search.tap()
+        XCTAssertTrue(control("searchField").waitForExistence(timeout: 6))
+        control("cancelSearch").tap()
+        XCTAssertEqual(search.value as? String, "1 / 4")
+    }
+
+    func testOnePageBar() {
+        start(["-one"])
+        slideBar(55)
+        XCTAssertFalse(control("searchField").exists)
+        XCTAssertEqual(control("search").value as? String, "1 / 1")
+        control("search").tap()
+        XCTAssertTrue(control("searchField").waitForExistence(timeout: 5))
+    }
+
+    func testGlassChoice() {
+        start(["-footer"])
+        let oldFrame = tile(2).frame
+        control("style").tap()
+        let modern = app.buttons["iOS 26/27"].firstMatch
+        XCTAssertTrue(modern.waitForExistence(timeout: 5))
+        modern.tap()
+        picture("Style")
+        control("styleDone").tap()
+        XCTAssertTrue(folder.waitForExistence(timeout: 6))
+        XCTAssertEqual(tile(2).frame.midY, oldFrame.midY, accuracy: 1)
+        XCTAssertEqual(control("search").value as? String, "1 / 2")
+        app.terminate()
+        start(["-restore", "-footer"])
+        control("style").tap()
+        XCTAssertTrue(modern.waitForExistence(timeout: 5))
+        XCTAssertTrue(modern.isSelected)
+        control("styleDone").tap()
+        slideBar(32)
+        XCTAssertEqual(control("search").value as? String, "2 / 2")
+        XCTAssertTrue(control("more").waitForExistence(timeout: 6))
+        slideBar(-32)
+        XCTAssertTrue(folder.waitForExistence(timeout: 6))
+        folder.tap()
+        XCTAssertTrue(control("folder.title").waitForExistence(timeout: 6))
+        picture("GlassFolder")
+    }
+
+    func testGlassSwipe() {
+        start(["-glass", "-footer"])
+        picture("GlassHome")
+        showLastPage()
+        picture("GlassEnd")
+        Thread.sleep(forTimeInterval: 1.6)
+        picture("GlassIdle")
+        control("search").tap()
+        XCTAssertTrue(control("searchField").waitForExistence(timeout: 6))
+        control("cancelSearch").tap()
+        XCTAssertTrue(control("add").waitForExistence(timeout: 6))
+        XCTAssertEqual(control("search").value as? String, "2 / 2")
+    }
+
     func testDockAndPageControl() {
         start(["-footer"])
         let search = control("search")

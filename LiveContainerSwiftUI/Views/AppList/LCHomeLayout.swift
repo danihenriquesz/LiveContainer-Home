@@ -80,15 +80,23 @@ struct LCHomeDockMetrics {
     let gap: CGFloat
     var radius: CGFloat { height * 0.41 }
 
-    init(width available: CGFloat, safeBottom: CGFloat, compact: Bool) {
+    init(width available: CGFloat, safeBottom: CGFloat, compact: Bool, style: LCHomeLauncherStyle = .classic) {
         let screen = max(0, available)
-        let margin = min(16, (screen * 0.033).rounded())
+        let glass = style == .glass && !compact
+        let baseMargin = min(16, (screen * 0.033).rounded())
+        let margin = glass ? min(19, (screen * 0.042).rounded()) : baseMargin
         width = max(0, min(compact ? 366 : 462, screen - 2 * margin))
-        inset = min(5, (screen * 0.0093).rounded())
+        let baseInset = min(5, (screen * 0.0093).rounded())
+        inset = glass ? min(7, (screen * 0.015).rounded(), max(3, (screen - 288) / 2 - margin)) : baseInset
         let slot = (width - 2 * inset) / CGFloat(LCHomeDock.limit)
-        icon = min(compact ? 46 : 68, max(44, (slot * 0.65).rounded()), max(0, slot - 4))
-        height = icon + (compact ? 14 : (icon * 0.65).rounded())
-        gap = compact ? 3 : min(17, (icon * 0.25).rounded())
+        icon = min(compact ? 46 : 68, max(44, (slot * (glass ? 0.72 : 0.65)).rounded()), max(0, slot - 4))
+        height = icon + (compact ? 14 : (icon * (glass ? 0.60 : 0.65)).rounded())
+        // Budget the same footer height for either material. Changing the
+        // appearance must not cost an entire grid row on a shorter phone.
+        let baseSlot = (min(462, screen - 2 * baseMargin) - 2 * baseInset) / CGFloat(LCHomeDock.limit)
+        let baseIcon = min(68, max(44, (baseSlot * 0.65).rounded()), max(0, baseSlot - 4))
+        let baseHeight = baseIcon + (baseIcon * 0.65).rounded()
+        gap = compact ? 3 : max(3, (baseIcon * 0.25).rounded() + (baseHeight - height) / 2)
 
         // The parent already excludes the bottom safe area. Reclaim only the
         // part above the home indicator, never space used by a visible tab bar.

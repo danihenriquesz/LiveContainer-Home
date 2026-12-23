@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish Home 1.1.2 as a pre-release on this fork after both packages pass validation
+        description: Publish Home 1.1.2 as a pre-release on this fork after the package passes validation
         required: true
         default: false
         type: boolean
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   archive:
-    name: Test and build both iOS packages
+    name: Test and build the standalone IPA
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -56,7 +56,6 @@ jobs:
         run: |
           sha256sum --check SHA256SUMS
           test -s LiveContainer-Home.ipa
-          test -s LiveContainer-Home+SideStore.ipa
           test -s LiveContainer-Home-Source.zip
       - name: Create a versioned release on this fork
         env:
@@ -70,12 +69,11 @@ jobs:
           This test build retains the 1.1.1 launcher. Choose from 27 local model profiles in each 64-bit app's settings. Check the saved selection and local model conversion with **Check local profile**. An open window keeps its previous settings until you close and reopen the app. The check cannot verify what an app or a remote service detects.
 
           - **LiveContainer-Home.ipa** is the standalone package.
-          - **LiveContainer-Home+SideStore.ipa** includes SideStore.
           - **LiveContainer-Home-Source.zip** includes the pinned litehook source.
 
-          Install one variant using a compatible signing method. Keep the extensions when installing for multitasking on iOS/iPadOS 16 or later. These packages use the upstream bundle identifier. Back up your data before replacing an existing installation. CI checks the launcher logic and package contents. Device testing is pending.
+          Install the IPA using a compatible signing method. Keep the extensions when installing for multitasking on iOS/iPadOS 16 or later. This package uses the upstream bundle identifier. Back up your data before replacing an existing installation. CI checks the launcher logic and package contents. Device testing is pending.
           END
           gh release create home-v1.1.2 --prerelease --repo "$GH_REPO" --target "$GITHUB_SHA" \
             --title "LiveContainer Home 1.1.2" --notes-file notes.md \
-            dist/LiveContainer-Home.ipa dist/LiveContainer-Home+SideStore.ipa \
+            dist/LiveContainer-Home.ipa \
             dist/LiveContainer-Home-Source.zip dist/SHA256SUMS

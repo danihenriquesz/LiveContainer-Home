@@ -17,7 +17,7 @@ struct LCHomeChrome: ViewModifier {
     }
 }
 
-private enum LCHomeShortcut: String, CaseIterable {
+enum LCHomeShortcut: String, CaseIterable {
     case sources, style, list, settings
 
     var symbol: String {
@@ -103,6 +103,8 @@ struct LCHomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var styleOpen = false
     @AppStorage("LCHomeShowDock") private var showDock = true
+    @AppStorage("LCHomeLauncherStyle") private var style: LCHomeLauncherStyle = .classic
+    @State private var activity = LCHomePageActivity()
     @State private var page = 0
     @State private var pageBeforeSearch = 0
     @State private var searching = false
@@ -125,7 +127,7 @@ struct LCHomeView: View {
         return GeometryReader { proxy in
             let compact = proxy.size.height < 440
             let metrics = LCHomeDockMetrics(width: proxy.size.width,
-                                            safeBottom: proxy.safeAreaInsets.bottom, compact: compact)
+                                            safeBottom: proxy.safeAreaInsets.bottom, compact: compact, style: style)
             VStack(spacing: compact ? 4 : 10) {
                 if installing { installStatus }
                 GeometryReader { space in
@@ -161,11 +163,13 @@ struct LCHomeView: View {
         }
         .onDisappear { drag.cancel() }
         .sheet(isPresented: $styleOpen) {
-            LCHomeStyleSheet(photo: photo, theme: $theme, dim: $dim, names: $names, large: $large, showDock: $showDock)
+            LCHomeStyleSheet(photo: photo, theme: $theme, dim: $dim, names: $names, large: $large, showDock: $showDock, style: $style)
         }
         .task(id: phase == .active && (theme == .photo || styleOpen)) {
             if phase == .active && (theme == .photo || styleOpen) { await photo.loadIfNeeded() }
         }
+        .onChange(of: styleOpen) { if $0 { activity.reset() } }
+        .onChange(of: openFolder) { if $0 != nil { activity.reset() } }
         .onChange(of: query) { _ in if searching { page = 0 } }
         .onChange(of: showDock) { _ in page = 0 }
         .onChange(of: apps.visible.map(\.id)) { _ in
@@ -193,7 +197,7 @@ struct LCHomeView: View {
                     .shadow(radius: 3)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                pages(apps, layout: layout, plan: plan, margin: margin, height: height)
+                pages(apps, layout: layout, plan: plan, margin: margin, width: size.width, height: height)
                     .frame(height: height)
                     .overlay {
                         if apps.visible.isEmpty && !searching && height > layout.rowHeight + 112 {
@@ -204,7 +208,11 @@ struct LCHomeView: View {
                     }
             }
             if !searching {
-                pageButton(plan)
+                LCHomePageControl(plan: plan, style: style, darkInk: darkInk, activity: activity, page: $page) {
+                    pageBeforeSearch = page
+                    page = 0
+                    searching = true
+                }
                 if showDock { dock(apps, metrics: dockMetrics, pages: plan.count) }
             }
         }
@@ -212,7 +220,7 @@ struct LCHomeView: View {
     }
 
     private func pages(_ apps: Content, layout: LCHomeLayout, plan: LCHomePages,
-                       margin: CGFloat, height: CGFloat) -> some View {
+                       margin: CGFloat, width: CGFloat, height: CGFloat) -> some View {
         let count = plan.count
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0), count: layout.columns)
         return TabView(selection: $page) {
@@ -244,9 +252,12 @@ struct LCHomeView: View {
             }
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
+        .modifier(LCHomeSwipeObserver(activity: activity, drag: drag, page: page,
+                                      count: searching ? 0 : count, width: width))
         .overlay(alignment: .bottom) {
             if searching && count > 1 {
-                dots(plan).allowsHitTesting(false)
+                LCHomePageDots(plan: plan, current: min(page, count - 1), ink: darkInk ? .black : .white)
+                    .allowsHitTesting(false)
             }
         }
         .onChange(of: count) { newCount in page = min(page, newCount - 1) }
@@ -264,46 +275,8 @@ struct LCHomeView: View {
         .id(searching)
     }
 
-    private func dots(_ plan: LCHomePages) -> some View {
-        let current = min(page, plan.count - 1)
-        let range = plan.dots(around: current)
-        return HStack(spacing: 7.5) {
-            ForEach(range, id: \.self) { i in
-                let edge = (i == range.lowerBound && i > 0) || (i == range.upperBound - 1 && i < plan.count - 1)
-                Circle()
-                    .fill(Color.white.opacity(current == i ? 1 : 0.54))
-                    .frame(width: 6.5, height: 6.5)
-                    .scaleEffect(edge ? 0.66 : 1)
-            }
-        }
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.16), value: current)
-    }
-
-    private func pageButton(_ plan: LCHomePages) -> some View {
-        Button {
-            pageBeforeSearch = page
-            page = 0
-            searching = true
-        } label: {
-            dots(plan)
-                .padding(.horizontal, 15)
-                .frame(minWidth: 42, minHeight: 30)
-                .background(.ultraThinMaterial, in: Capsule())
-                .background(Color.black.opacity(0.13), in: Capsule())
-                .frame(minWidth: 48, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("lc.home.search".loc)
-        .accessibilityValue("\(min(page + 1, plan.count)) / \(plan.count)")
-        .accessibilityIdentifier("home.search")
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: page = min(page + 1, plan.count - 1)
-            case .decrement: page = max(page - 1, 0)
-            @unknown default: break
-            }
-        }
+    private var darkInk: Bool {
+        theme == .photo && photo.brightness * (1 - dim) > 0.63
     }
 
     private typealias Content = LCHomeContent<LCAppModel>
@@ -380,6 +353,7 @@ struct LCHomeView: View {
                     }, ungroup: { change(apps) { $0.dissolve(folder.id) } },
                     pin: { change(apps) { $0.togglePin(folder.id) } })
                     .frame(width: size, height: size)
+                    .overlay { if style == .glass { LCHomeIconRim(side: size) } }
                     .shadow(color: .black.opacity(0.13), radius: 3, y: 1)
                 if showName { caption(folder.name) }
             }
@@ -402,6 +376,7 @@ struct LCHomeView: View {
         return VStack(spacing: 5) {
             LCAppBanner(appModel: app.model, delegate: delegate, homePin: pin)
                 .frame(width: size, height: size)
+                .overlay { if style == .glass { LCHomeIconRim(side: size) } }
                 .shadow(color: .black.opacity(0.17), radius: 4, y: 2)
             if showName { caption(app.model.homeName) }
         }
@@ -409,7 +384,7 @@ struct LCHomeView: View {
     }
 
     private func folderPanel(_ folder: LCHomeFolder, members: [Item], apps: Content) -> some View {
-        LCHomeFolderPanel(folder: folder, members: members, drag: drag,
+        LCHomeFolderPanel(folder: folder, members: members, drag: drag, style: style,
             anchor: anchor, startEditing: editOnOpen, close: dismissFolder,
             rename: { name in change(apps) { $0.rename(folder.id, to: name) } },
             takeOut: { app in change(apps) { $0.takeOut(app) } },
@@ -422,8 +397,8 @@ struct LCHomeView: View {
     private func caption(_ title: String) -> some View {
         Text(verbatim: title)
             .font(.system(size: 12, weight: .medium))
-            .foregroundColor(.white)
-            .shadow(color: .black.opacity(0.82), radius: 2, y: 1)
+            .foregroundColor(darkInk && openFolder == nil ? .black : .white)
+            .shadow(color: darkInk && openFolder == nil ? .white.opacity(0.42) : .black.opacity(0.82), radius: 2, y: 1)
             .lineLimit(1)
             .minimumScaleFactor(0.82)
             .padding(.horizontal, 2)
@@ -447,7 +422,7 @@ struct LCHomeView: View {
                     case .settings: perform(.tab(.settings))
                     }
                 } label: {
-                    iconFace(shortcut.symbol, colors: shortcut.colors, size: metrics.icon)
+                    LCHomeShortcutIcon(symbol: shortcut.symbol, colors: shortcut.colors, size: metrics.icon, style: style)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
@@ -458,18 +433,7 @@ struct LCHomeView: View {
         .padding(.horizontal, metrics.inset)
         .frame(width: metrics.width, height: metrics.height)
         .background(LCHomeDropArea(drag: drag, zone: .dock, last: apps.dock.last?.id, acceptsNew: remaining > 0))
-        .background(.ultraThinMaterial, in: shape)
-        .background(Color.black.opacity(0.10), in: shape)
-    }
-
-    private func iconFace(_ symbol: String, colors: [Color], size: CGFloat) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: size * (symbol == "plus" ? 0.56 : 0.49), weight: symbol == "plus" ? .bold : .semibold))
-            .foregroundColor(.white)
-            .frame(width: size, height: size)
-            .background(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
-            .clipShape(RoundedRectangle(cornerRadius: size * 0.224, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 3, y: 1.5)
+        .background { LCHomeSurface(style: style, role: .dock, shape: shape, darkInk: darkInk) }
     }
 
     private func commandTile(_ command: LCHomeCommand, size: CGFloat) -> some View {
@@ -482,7 +446,7 @@ struct LCHomeView: View {
             if add { addOptions } else { options }
         } label: {
             VStack(spacing: 5) {
-                iconFace(add ? "plus" : "ellipsis", colors: colors, size: size)
+                LCHomeShortcutIcon(symbol: add ? "plus" : "ellipsis", colors: colors, size: size, style: style)
                 if names { caption(title) }
             }
             .frame(maxWidth: .infinity)
@@ -603,7 +567,7 @@ struct LCHomeView: View {
         }
         .padding(.horizontal, 14)
         .frame(maxWidth: 550)
-        .background(.regularMaterial, in: Capsule())
+        .background { LCHomeSurface(style: style, role: .field, shape: Capsule()) }
         .padding(.horizontal, 14)
         .onAppear { focus = true }
     }
@@ -614,5 +578,23 @@ struct LCHomeView: View {
         searching = false
         query = ""
         page = pageBeforeSearch
+    }
+}
+
+struct LCHomeShortcutIcon: View {
+    let symbol: String
+    let colors: [Color]
+    let size: CGFloat
+    let style: LCHomeLauncherStyle
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * (symbol == "plus" ? 0.56 : 0.49), weight: symbol == "plus" ? .bold : .semibold))
+            .foregroundColor(.white)
+            .frame(width: size, height: size)
+            .background(LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom))
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.224, style: .continuous))
+            .overlay { if style == .glass { LCHomeIconRim(side: size) } }
+            .shadow(color: .black.opacity(0.15), radius: 3, y: 1.5)
     }
 }

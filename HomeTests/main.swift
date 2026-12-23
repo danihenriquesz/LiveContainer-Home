@@ -93,6 +93,57 @@ for w: CGFloat in [248, 320, 375, 390, 402, 414, 428, 430, 440, 768, 1024] {
 }
 print("OK: \(commandChecks) command placements, dot windows, Dock alignment and indicator clearance")
 
+// Simulate resuming a drag near the threshold, returning from overscroll,
+// reversing mid-gesture and a sweep across multiple dots in one touch event.
+for rtl in [true, false] {
+    for count in [1, 2, 4, 7, 11, 40] {
+        let sign: CGFloat = rtl ? -1 : 1
+        for start in 0..<count {
+            var scrub = LCHomeScrub(start: start, count: count, rtl: rtl)
+            scrub.update(x: 3, y: 1)
+            precondition(!scrub.moved && scrub.page == start)
+            scrub.update(x: sign * 900, y: 1)
+            precondition(scrub.moved && scrub.page == count - 1)
+            scrub.update(x: sign * 888, y: 1)
+            precondition(scrub.page == max(0, count - 2))
+            scrub.update(x: -sign * 900, y: 1)
+            precondition(scrub.page == 0)
+            scrub.update(x: -sign * 888, y: 1)
+            precondition(scrub.page == min(1, count - 1))
+            precondition(LCHomeScrub.preview(start: start, count: count, fraction: sign * -0.51, rtl: rtl) == min(count - 1, start + 1))
+            precondition(LCHomeScrub.preview(start: start, count: count, fraction: sign * 0.48, rtl: rtl) == start)
+        }
+    }
+}
+var vertical = LCHomeScrub(start: 0, count: 4, rtl: false)
+vertical.update(x: 4, y: 15)
+vertical.update(x: 63, y: 14)
+precondition(vertical.rejected && !vertical.moved && vertical.page == 0)
+var jitter = LCHomeScrub(start: 0, count: 4, rtl: false)
+for x: CGFloat in [11, 10, 9, 8, 11, 9] {
+    jitter.update(x: x, y: 0)
+    precondition(jitter.page == 1)
+}
+jitter.update(x: 0, y: 0)
+precondition(jitter.moved && jitter.page == 0)
+precondition(LCHomeScrub.scale(dot: 3, current: 0) < LCHomeScrub.scale(dot: 2, current: 0))
+precondition(LCHomeScrub.scale(dot: 0, current: 3) == LCHomeScrub.scale(dot: 3, current: 0))
+precondition(LCHomeScrub.offset(0) == 0 && LCHomeScrub.offset(600) <= 17)
+precondition(LCHomeScrub.offset(-75) == -LCHomeScrub.offset(75))
+for w: CGFloat in [320, 375, 390, 393, 402, 414, 428, 430, 440] {
+    let a = LCHomeDockMetrics(width: w, safeBottom: 34, compact: false)
+    let b = LCHomeDockMetrics(width: w, safeBottom: 34, compact: false, style: .glass)
+    precondition(a.height + 2 * a.gap == b.height + 2 * b.gap)
+    precondition(a.bottomPadding == b.bottomPadding && b.width < w && b.icon >= a.icon)
+    for dock in [a, b] {
+        let margin = dock.gridMargin(screenWidth: w)
+        let grid = LCHomeLayout(width: w - margin * 2, height: 565, large: false, names: true)
+        precondition(grid.columns == 4 && grid.rows == 6)
+        precondition(abs((w - 2 * margin) - (dock.width - 2 * dock.inset)) <= 2)
+    }
+}
+print("OK: bar gestures, thresholds, RTL, edge resistance, both Dock styles and grid capacity")
+
 struct Sample {
     let path: String
     let name: String

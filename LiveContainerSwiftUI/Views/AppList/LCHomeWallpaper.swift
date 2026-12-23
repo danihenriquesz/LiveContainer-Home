@@ -102,8 +102,37 @@ private enum LCHomePhoto {
     }
 }
 
+// Sample the center of the lower part of a custom wallpaper just once, off
+// the main thread. The dim slider can then change contrast without decoding it.
+private struct LCHomeWallpaperSample {
+    let image: UIImage
+    let brightness: Double
+
+    init(_ image: UIImage) {
+        self.image = image
+        guard let source = image.cgImage else { brightness = 0; return }
+        let width = CGFloat(source.width)
+        let height = CGFloat(source.height)
+        let region = CGRect(x: width * 0.41, y: height * 0.69, width: width * 0.18, height: height * 0.18)
+        guard let band = source.cropping(to: region.integral),
+              let context = CGContext(data: nil, width: 3, height: 3, bitsPerComponent: 8,
+                  bytesPerRow: 4, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue),
+              let data = context.data else { brightness = 0; return }
+        context.interpolationQuality = .high
+        context.draw(band, in: CGRect(x: 0, y: 0, width: 3, height: 3))
+        let pixels = data.assumingMemoryBound(to: UInt8.self)
+        var total = 0
+        for row in 0..<3 {
+            for col in 0..<3 { total += Int(pixels[4 * row + col]) }
+        }
+        brightness = Double(total) / (9 * 255)
+    }
+}
+
 final class LCHomePhotoStore: ObservableObject {
-    @Published private(set) var image: UIImage?
+    @Published private var sample: LCHomeWallpaperSample?
+    var image: UIImage? { sample?.image }
+    var brightness: Double { sample?.brightness ?? 0 }
     @Published private(set) var busy = false
     @Published var error: String?
     private var loaded = false
@@ -114,7 +143,7 @@ final class LCHomePhotoStore: ObservableObject {
     @MainActor func releasePreview() {
         generation += 1
         if loaded || loading {
-            image = nil
+            sample = nil
             loaded = false
             loading = false
         }
@@ -125,10 +154,10 @@ final class LCHomePhotoStore: ObservableObject {
         guard !loaded, !busy, !loading else { return }
         let current = generation
         loading = true
-        let photo = await Task.detached(priority: .userInitiated) { LCHomePhoto.load() }.value
+        let photo = await Task.detached(priority: .userInitiated) { LCHomePhoto.load().map(LCHomeWallpaperSample.init) }.value
         guard generation == current else { return }
         loading = false
-        image = photo
+        sample = photo
         loaded = true
     }
 
@@ -137,16 +166,16 @@ final class LCHomePhotoStore: ObservableObject {
         loading = false
         busy = true
         provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
-            let result = Result<UIImage, Error> {
+            let result = Result<LCHomeWallpaperSample, Error> {
                 if let error { throw error }
                 guard let url else { throw CocoaError(.fileReadCorruptFile) }
-                return try LCHomePhoto.save(url)
+                return LCHomeWallpaperSample(try LCHomePhoto.save(url))
             }
             DispatchQueue.main.async {
                 self.busy = false
                 switch result {
                 case .success(let image):
-                    self.image = image
+                    self.sample = image
                     self.loaded = true
                     onSuccess()
                 case .failure(let error):
@@ -162,7 +191,7 @@ final class LCHomePhotoStore: ObservableObject {
             generation += 1
             loading = false
             loaded = true
-            image = nil
+            sample = nil
             return true
         } catch {
             self.error = error.localizedDescription
@@ -204,6 +233,7 @@ struct LCHomeStyleSheet: View {
     @Binding var names: Bool
     @Binding var large: Bool
     @Binding var showDock: Bool
+    @Binding var style: LCHomeLauncherStyle
     @State private var choosing = false
 
     var body: some View {
@@ -211,13 +241,20 @@ struct LCHomeStyleSheet: View {
             Form {
                 Section { LCHomeHostLink() }
                 Section {
-                    LCHomeWallpaper(theme: theme, image: photo.image, dim: dim)
-                        .frame(height: 164)
-                        .overlay {
-                            Label("lc.home.preview".loc, systemImage: "square.grid.2x2.fill")
-                                .font(.headline).foregroundColor(.white).shadow(radius: 3)
+                    Picker(LCHomeLookText.label("launcher", "Home Screen style"), selection: $style) {
+                        ForEach(LCHomeLauncherStyle.allCases, id: \.self) { item in
+                            Text(verbatim: item.title).tag(item)
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("home.launcherStyle")
+                    preview
+                } header: {
+                    Text(LCHomeLookText.label("launcher", "Home Screen style"))
+                } footer: {
+                    Text(LCHomeLookText.label("barHint", "Tap to search or slide to change pages."))
+                }
+                Section {
                     HStack(spacing: 10) {
                         ForEach(LCHomeTheme.allCases, id: \.self) { item in
                             if item != .photo || photo.image != nil {
@@ -271,6 +308,7 @@ struct LCHomeStyleSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("lc.common.done".loc) { dismiss() }.disabled(photo.busy)
+                        .accessibilityIdentifier("home.styleDone")
                 }
             }
             .sheet(isPresented: $choosing) {
@@ -287,5 +325,39 @@ struct LCHomeStyleSheet: View {
         }
         .navigationViewStyle(.stack)
         .interactiveDismissDisabled(photo.busy)
+    }
+
+    private var preview: some View {
+        let darkInk = theme == .photo && photo.brightness * (1 - dim) > 0.63
+        return LCHomeWallpaper(theme: theme, image: photo.image, dim: dim)
+            .frame(height: showDock ? 142 : 84)
+            .overlay {
+                VStack(spacing: 12) {
+                    LCHomeSearchLabel()
+                        .foregroundColor(darkInk ? .black : .white)
+                        .padding(.horizontal, 12)
+                        .frame(minWidth: 78, minHeight: 30)
+                        .background { LCHomeSurface(style: style, role: .indicator, shape: Capsule(), darkInk: darkInk) }
+                    if showDock {
+                        HStack(spacing: 0) {
+                            ForEach(LCHomeShortcut.allCases, id: \.self) { shortcut in
+                                LCHomeShortcutIcon(symbol: shortcut.symbol, colors: shortcut.colors,
+                                                   size: style == .glass ? 45 : 42, style: style)
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        .frame(maxWidth: 300, minHeight: 72)
+                        .background {
+                            LCHomeSurface(style: style, role: .dock, shape: RoundedRectangle(
+                                cornerRadius: 29, style: .continuous), darkInk: darkInk)
+                        }
+                        .padding(.horizontal, 10)
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("lc.home.preview".loc)
+            .accessibilityValue(style.title)
     }
 }

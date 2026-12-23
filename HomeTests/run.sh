@@ -4,6 +4,7 @@ cd "$(dirname "$0")/.."
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 swiftc -swift-version 5 -O -warnings-as-errors LiveContainerSwiftUI/Views/AppList/LCHomeLayout.swift \
+    LiveContainerSwiftUI/Views/AppList/LCHomePageMotion.swift \
     LiveContainerSwiftUI/Views/AppList/LCHomeAppearanceStore.swift \
     LiveContainerSwiftUI/MultitaskSupport/LCHostSessions.swift \
     LiveContainerSwiftUI/Models/LCDeviceProfile.swift HomeTests/main.swift -o "$work/home-tests"

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 export scheme=LiveContainer
 export archive_path=archive
 test -s litehook/src/litehook.c
-for target in Payload tmp archive.xcarchive dist LiveContainer.ipa LiveContainer+SideStore.ipa; do
+for target in Payload archive.xcarchive dist LiveContainer.ipa; do
     if [[ -e "$target" ]]; then
         echo "Use a clean checkout. Existing output at $target" >&2
         exit 1
@@ -17,13 +17,12 @@ xcodebuild clean archive -archivePath "$archive_path" -scheme "$scheme" \
     -project LiveContainer.xcodeproj -destination 'generic/platform=iOS' -configuration Release \
     -onlyUsePackageVersionsFromResolvedFile
 bash HomeBuild/package-home.sh
-python3 HomeBuild/verify.py "$scheme.ipa" "$scheme+SideStore.ipa"
+python3 HomeBuild/verify.py "$scheme.ipa"
 mkdir dist
 mv "$scheme.ipa" dist/LiveContainer-Home.ipa
-mv "$scheme+SideStore.ipa" dist/LiveContainer-Home+SideStore.ipa
 python3 HomeBuild/source.py dist/LiveContainer-Home-Source.zip
 (
     cd dist
-    shasum -a 256 LiveContainer-Home.ipa LiveContainer-Home+SideStore.ipa LiveContainer-Home-Source.zip > SHA256SUMS
+    shasum -a 256 LiveContainer-Home.ipa LiveContainer-Home-Source.zip > SHA256SUMS
     shasum -a 256 --check SHA256SUMS
 )

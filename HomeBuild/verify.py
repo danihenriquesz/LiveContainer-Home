@@ -1,4 +1,4 @@
-"""Check the two archived products without installing or running them."""
+"""Check the standalone package without installing or running it."""
 import plistlib
 import struct
 import sys
@@ -35,7 +35,7 @@ def arm64(stream):
     return any(stream.read(stride)[:4] == struct.pack(">I", ARM64) for _ in range(count))
 
 
-def verify(path, with_store):
+def verify(path):
     with zipfile.ZipFile(path) as ipa:
         files = set(ipa.namelist())
         if len(files) != len(ipa.infolist()) or ipa.testzip() is not None:
@@ -43,7 +43,7 @@ def verify(path, with_store):
         info = plistlib.loads(ipa.read(ROOT + "Info.plist"))
         if info.get("CFBundleExecutable") != "LiveContainer" or not info.get("CFBundleVersion"):
             raise ValueError("Invalid app metadata")
-        for entry in ESSENTIAL + (SIDESTORE if with_store else ()):
+        for entry in ESSENTIAL:
             with ipa.open(ROOT + entry) as stream:
                 if not arm64(stream):
                     raise ValueError(f"Expected an arm64 executable at {entry}")
@@ -52,12 +52,9 @@ def verify(path, with_store):
                 meta = plistlib.loads(ipa.read(ROOT + parent + "/Info.plist"))
                 if meta.get("CFBundleExecutable") != name:
                     raise ValueError(f"Incorrect extension executable in {parent}")
-        if not with_store and any(ROOT + entry in files for entry in SIDESTORE):
-            raise ValueError("Unexpected SideStore files in standalone package")
-        if with_store:
-            schemes = {s for block in info.get("CFBundleURLTypes", []) for s in block.get("CFBundleURLSchemes", [])}
-            if "sidestore" not in schemes or ROOT + "Frameworks/SideStoreApp.framework/LCAppInfo.plist" not in files:
-                raise ValueError("Incomplete SideStore integration")
+        if any(name.startswith(ROOT + prefix) for name in files for prefix in
+               ("Frameworks/SideStore", "PlugIns/LiveWidgetExtension.appex/")):
+            raise ValueError("Unexpected bundled store component")
         ui = ipa.read(ROOT + "Frameworks/LiveContainerSwiftUI.framework/LiveContainerSwiftUI")
         if b"LCHomeWallpaper.jpg" not in ui:
             raise ValueError("Missing compiled Home launcher")
@@ -79,18 +76,15 @@ def verify_appearance(path):
                 assert ipa.read(ROOT + icon + size).startswith(b"\x89PNG")
         ui = ROOT + "Frameworks/LiveContainerSwiftUI.framework/"
         binary = ipa.read(ui + "LiveContainerSwiftUI")
-        for marker in (b"LCHomeAppearance.v1", b"shortcuts://create-shortcut", b"setAlternateIconName:completionHandler:"):
+        for marker in (b"LCHomeLauncherStyle", b"LCHomeAppearance.v1", b"shortcuts://create-shortcut", b"setAlternateIconName:completionHandler:"):
             assert marker in binary, marker
         strings = plistlib.loads(ipa.read(ui + "pt-PT.lproj/HomeAppearance.strings"))
         assert strings["edit"] == "Nome e ícone" and strings["save"] == "Guardar"
-        print(f"OK: host icons, app editor and Portuguese in {path}")
+        assert strings["launcher"] == "Estilo do ecrã principal"
+        print(f"OK: launcher styles, host icons, app editor and Portuguese in {path}")
 
 
 if __name__ == "__main__":
-    standalone = verify(sys.argv[1], False)
-    combined = verify(sys.argv[2], True)
-    for package in sys.argv[1:3]:
-        verify_appearance(package)
-    if standalone != combined:
-        raise ValueError("IPA versions do not match")
-    print(f"Verified both LiveContainer Home packages built from {standalone}")
+    build = verify(sys.argv[1])
+    verify_appearance(sys.argv[1])
+    print(f"Verified standalone LiveContainer Home package built from {build}")

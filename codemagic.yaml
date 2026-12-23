@@ -8,7 +8,7 @@ workflows:
     scripts:
       - name: Fetch the pinned dependency
         script: git submodule update --init --recursive
-      - name: Test, archive and verify both IPAs
+      - name: Test, archive and verify the standalone IPA
         script: bash HomeBuild/build.sh
     artifacts:
       - dist/*.ipa

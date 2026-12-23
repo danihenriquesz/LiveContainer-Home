@@ -118,6 +118,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
     let folder: LCHomeFolder
     let members: [LCHomeItem<LCAppModel>]
     let drag: LCHomeDrag
+    let style: LCHomeLauncherStyle
     let anchor: UnitPoint
     let startEditing: Bool
     let close: () -> Void
@@ -195,7 +196,11 @@ struct LCHomeFolderPanel<Tile: View>: View {
                     .disableAutocorrection(true)
                     .padding(.horizontal, max(36, h * 0.82))
                     .frame(width: w, height: h)
-                    .background(Color.black.opacity(0.54), in: RoundedRectangle(cornerRadius: h * 0.24, style: .continuous))
+                    .background {
+                        let shape = RoundedRectangle(cornerRadius: h * 0.24, style: .continuous)
+                        if style == .glass { LCHomeSurface(style: style, role: .field, shape: shape) }
+                        else { shape.fill(Color.black.opacity(0.54)) }
+                    }
                     .overlay(alignment: .trailing) {
                         Button {
                             draft = ""
@@ -252,15 +257,8 @@ struct LCHomeFolderPanel<Tile: View>: View {
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         .frame(width: m.width, height: m.height)
-        .background {
-            if reduceTransparency { shape.fill(Color(white: 0.26)) }
-            else {
-                shape.fill(.regularMaterial).environment(\.colorScheme, .dark)
-                shape.fill(Color.white.opacity(0.06))
-            }
-        }
         .clipShape(shape)
-        .overlay(shape.strokeBorder(.white.opacity(0.13), lineWidth: 0.7).allowsHitTesting(false))
+        .background { LCHomeSurface(style: style, role: .folder, shape: shape) }
         .overlay(alignment: .bottom) {
             if count > 1 {
                 HStack(spacing: 9) {

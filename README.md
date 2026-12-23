@@ -1,8 +1,14 @@
 # LiveContainer Home
 
-Uma versão independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer) com um ecrã inicial para iPhone e iPad. Baseada na versão 3.8.15, revisão [5c4900e](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0). Alterações de 17, 18 e 22 de dezembro de 2026 distribuídas com a [licença AGPL-3.0](LICENSE).
+Uma versão independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer) com um ecrã inicial para iPhone e iPad. Baseada na versão 3.8.15, revisão [5c4900e](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0). Alterações de 17, 18, 22 e 23 de dezembro de 2026 distribuídas com a [licença AGPL-3.0](LICENSE).
 
-## Home 1.2.0 · Nome e ícone
+## Barra de pesquisa e estilos
+
+Toca em **Pesquisar** para iniciar uma pesquisa. Ao deslizar entre páginas, a lupa e o texto dão lugar aos pontos. A página atual fica realçada. Após uma pausa, a pesquisa volta a aparecer. Também podes arrastar a barra para a direita ou para a esquerda para percorrer várias páginas com um só gesto. Ao soltar, ficas na página escolhida. Com uma única página, a pesquisa continua disponível.
+
+Em **Personalizar → Estilo do ecrã principal**, escolhe **iOS 18** (predefinido) ou **iOS 26/27**. A pré-visualização acompanha o estilo e o fundo escolhidos. A opção 26/27 usa Liquid Glass a partir do iOS 26 e materiais translúcidos com reflexos nas versões anteriores. A barra respeita Reduzir movimento e Reduzir transparência. Com VoiceOver, usa os gestos de ajuste para mudar de página e o duplo toque para pesquisar.
+
+## Nome e ícone
 
 Mantém premida uma app e escolhe **Nome e ícone**. Escreve um nome ou escolhe uma fotografia ou um ficheiro de imagem. A pré-visualização mostra o recorte quadrado ao centro. Toca em **Guardar**. Para repor só o nome, limpa o campo com o **×**. Para repor só a imagem, usa **Repor ícone original**. **Cancelar** descarta a edição.
 
@@ -17,7 +23,7 @@ Abre **Personalizar → LiveContainer no ecrã principal** ou procura a mesma op
 ## Começar
 
 1. Os ícones **+ Adicionar app** e **… Mais opções** ficam no fim da última página, depois das apps e das pastas. Toca em **+** para escolher um ficheiro IPA, usar uma ligação ou abrir **Fontes**. A instância secundária mantém apenas **…**.
-2. Toca no ícone de uma app para a abrir. Desliza para mudar de página. Toca nos pontos acima da Dock para pesquisar. Ao cancelar a pesquisa regressas à página anterior.
+2. Toca no ícone de uma app para a abrir. Desliza para mudar de página. Toca na barra acima da Dock para pesquisar. Ao cancelar a pesquisa regressas à página anterior.
 3. Mantém o dedo sobre o ícone e levanta-o sem arrastar para abrir o menu de contentores, multitarefa, definições e remoção.
 4. Para criar uma pasta, mantém premida uma app e arrasta-a até ao centro de outra. Larga quando o ícone de destino aumentar de tamanho. Larga no centro de uma pasta para adicionar a app.
 5. Para mover uma app ou uma pasta inteira, arrasta-a para a margem de outro ícone. A linha branca mostra onde vai ficar. Uma pasta também pode ocupar o lugar de outro ícone. Mantém o dedo junto à margem do ecrã para mudar de página.
@@ -52,11 +58,9 @@ O perfil é guardado por instalação da app e aplica-se a todos os seus content
 
 ## Instalação e compilação
 
-Usa a secção **Releases** desta fork para obter a versão Home. Escolhe uma das variantes, com ou sem SideStore. A instalação precisa de assinatura através de um método compatível. Mantém as extensões e faz uma cópia dos dados antes de substituir outra instalação com o mesmo identificador.
+A compilação da Home produz apenas **LiveContainer-Home.ipa**. Faz uma cópia dos dados, usa o mesmo método de assinatura e mantém as extensões para a multitarefa. As versões anteriores continuam na secção **Releases**.
 
-A variante com SideStore reutiliza os componentes SideStore publicados na Home 1.1.2 depois de verificar a soma SHA-256. O LiveContainer, as suas extensões e a interface são compilados a partir da revisão atual.
-
-O workflow **Home folders and resume** compila esta variante na branch `feature/home-folders`. A publicação da [Home 1.2.0](https://github.com/danihenriquesz/LiveContainer-Home/releases/tag/home-v1.2.0) exige que os testes de lógica, os testes de interface e a verificação de ambos os IPAs terminem com sucesso. Os pacotes incluem as extensões. A publicação inclui as somas SHA-256 e o código da revisão compilada, com o submódulo fixado.
+Na branch `feature/home-folders`, o workflow **Home folders and resume** testa o Launcher em simuladores com iOS 18 e 26 e verifica o IPA. O artefacto de compilação inclui as somas SHA-256 e o código da revisão compilada, com o submódulo fixado.
 
 Para compilar numa cópia Git limpa em macOS com Xcode 26.3 ou posterior, inicializa os submódulos e executa `bash HomeBuild/build.sh`. Os testes de lógica também correm em Linux com Swift e Python 3 através de `bash HomeTests/run.sh`. A [lista de testes em dispositivo](HomeTests/DEVICE.md) identifica o que ainda exige verificação em iPhone ou iPad.
 

@@ -52,6 +52,7 @@ assert hashlib.sha256(original.encode()).hexdigest() == "9f7cfb54d00b382f0f23a5f
 print("OK: classic list and unlock flow unchanged outside appearance and search")
 appearance = json.loads((views / "AppList/HomeAppearance.xcstrings").read_text())["strings"]
 look_sources = (views / "AppList/LCHomeAppearance.swift").read_text() + (views / "AppList/LCHomeHostAppearance.swift").read_text()
+look_sources += (views / "AppList/LCHomePageControl.swift").read_text() + (views / "AppList/LCHomeWallpaper.swift").read_text()
 for key, fallback in re.findall(r'label\("(\w+)", "([^"]+)"\)', look_sources):
     entry = appearance[key]["localizations"]
     assert entry["en"]["stringUnit"]["value"] == fallback
@@ -102,23 +103,11 @@ def fixture(store, missing=None, home=True):
     return data
 
 
-for store in (False, True):
-    assert verify(fixture(store), store) == "test"
+assert verify(fixture(False)) == "test"
+for invalid in [fixture(True), fixture(False, home=False)] + [fixture(False, missing) for missing in ESSENTIAL]:
     try:
-        verify(fixture(store, home=False), store)
-    except ValueError as error:
-        assert "Missing compiled Home launcher" in str(error)
-    else:
-        raise AssertionError("Validation accepted an unmodified launcher")
-    for missing in ESSENTIAL + (SIDESTORE if store else ()):
-        try:
-            verify(fixture(store, missing), store)
-        except (KeyError, ValueError):
-            continue
-        raise AssertionError(f"Validation missed absent {missing}")
-    try:
-        verify(fixture(not store), store)
+        verify(invalid)
     except (KeyError, ValueError):
         continue
-    raise AssertionError("Validation accepted wrong variant")
-print("OK: package checker rejects missing components and mixed-up variants (synthetic fixtures)")
+    raise AssertionError("Validation accepted an incomplete or non-standalone package")
+print("OK: standalone package checker rejects missing and extraneous components")

@@ -27,7 +27,11 @@ class SharedModel: ObservableObject {
 }
 enum AppSortType: String { case defaultOrder, custom }
 final class LCAppSortManager: ObservableObject {
-    let sortedApps = (0..<(CommandLine.arguments.contains("-footer") ? 37 : 42)).map(LCAppModel.init)
+    let sortedApps: [LCAppModel] = {
+        let args = CommandLine.arguments
+        let n = args.contains("-four") ? 75 : args.contains("-one") ? 9 : args.contains("-footer") ? 37 : 42
+        return (0..<n).map(LCAppModel.init)
+    }()
     let appSortType = AppSortType.defaultOrder
     let customSortOrder: [String] = []
     func getUniqueIdentifier(for app: LCAppModel) -> String? { app.bundleIdentifier }
@@ -134,6 +138,21 @@ struct LauncherFixture: App {
             }
             if CommandLine.arguments.contains("-footer") {
                 defaults.set("midnight", forKey: "LCHomeTheme")
+            }
+            if CommandLine.arguments.contains("-light") {
+                let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                try! FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+                let size = CGSize(width: 80, height: 160)
+                let color = UIGraphicsImageRenderer(size: size).jpegData(withCompressionQuality: 1) { context in
+                    UIColor(red: 0.94, green: 0.89, blue: 0.83, alpha: 1).setFill()
+                    context.fill(CGRect(origin: .zero, size: size))
+                }
+                try! color.write(to: base.appendingPathComponent("LCHomeWallpaper.jpg"))
+                defaults.set("photo", forKey: "LCHomeTheme")
+                defaults.set(0.0, forKey: "LCHomeDim")
+            }
+            if CommandLine.arguments.contains("-glass") {
+                defaults.set("ios26", forKey: "LCHomeLauncherStyle")
             }
             if CommandLine.arguments.contains("-pinned") {
                 defaults.set(LCHomeDock.encode([folder.id, "local/sample2"]), forKey: "LCHomePins")
