@@ -565,6 +565,36 @@ final class LauncherTests: XCTestCase {
         XCTAssertTrue(tile(1).isHittable && tile(0).isHittable)
     }
 
+    func testDockMinusOnlyUnpins() {
+        start(["-one", "-pinned"])
+        let dockY = tile(2).frame.midY
+        let blank = app.coordinate(withNormalizedOffset: CGVector(dx: 0.56, dy: 0.58))
+        blank.press(forDuration: 0.8)
+        center(control("minus.local/sample2")).tap()
+        XCTAssertTrue(control("done").waitForExistence(timeout: 4))
+        center(control("done")).tap()
+        XCTAssertLessThan(tile(2).frame.midY, dockY - 60)
+        XCTAssertEqual(folder.frame.midY, dockY, accuracy: 2)
+        XCTAssertTrue(tile(2).isHittable)
+    }
+
+    func testFolderMemberOrder() {
+        start(["-one"])
+        let position = folder.frame
+        folder.tap()
+        XCTAssertTrue(tile(0).waitForExistence(timeout: 5))
+        let first = tile(0).frame
+        center(tile(0)).press(forDuration: 0.65, thenDragTo: center(tile(1)), withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertTrue(control("minus.local/sample0").waitForExistence(timeout: 5))
+        XCTAssertEqual(tile(1).frame.midX, first.midX, accuracy: 2)
+        offPanel()
+        center(control("done")).tap()
+        XCTAssertEqual(folder.frame.midX, position.midX, accuracy: 2)
+        folder.tap()
+        XCTAssertTrue(tile(1).waitForExistence(timeout: 5))
+        XCTAssertEqual(tile(1).frame.midX, first.midX, accuracy: 2)
+    }
+
     func testPullOutAndPlace() {
         start(["-one", "-glass"])
         let last = tile(4).frame

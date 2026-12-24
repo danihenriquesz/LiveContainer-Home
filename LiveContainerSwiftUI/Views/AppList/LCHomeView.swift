@@ -95,6 +95,7 @@ struct LCHomeView: View {
     @AppStorage("LCHomeLarge") private var large = false
     @StateObject private var board = LCHomeBoard()
     @State private var anchor: UnitPoint = .center
+    @State private var folderSide: CGFloat = 62
     @State private var editOnOpen = false
     @State private var ungroup: LCHomeFolder?
     @State private var previousCapacity = 0
@@ -151,7 +152,7 @@ struct LCHomeView: View {
             .overlay(alignment: .top) {
                 if drag.editing && !searching && openFolder == nil &&
                     proxy.size.height > 740 && proxy.safeAreaInsets.top >= 40 {
-                    editBar.offset(y: -12)
+                    editBar.offset(y: -16)
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                 }
             }
@@ -161,14 +162,16 @@ struct LCHomeView: View {
         .allowsHitTesting(openFolder == nil)
         .accessibilityHidden(openFolder != nil)
         .overlay {
-            if let id = openFolder, case let .folder(folder, members)? = apps.groups[id] {
-                LCHomeFolderBackdrop()
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
-                folderPanel(folder, members: members, apps: apps)
-                    .id(id)
-                    .transition(reduceMotion ? .opacity : .scale(scale: 0.185, anchor: anchor).combined(with: .opacity))
+            GeometryReader { proxy in
+                if let id = openFolder, case let .folder(folder, members)? = apps.groups[id] {
+                    LCHomeFolderBackdrop()
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                    folderPanel(folder, members: members, apps: apps)
+                        .id(id).transition(folderTransition(in: proxy))
+                }
             }
+            .allowsHitTesting(openFolder != nil)
         }
         // Keep the entire launcher in the same coordinate system while naming
         // a folder. Search alone follows the on-screen keyboard.
@@ -386,6 +389,22 @@ struct LCHomeView: View {
         if case .takeOut = action { dismissFolder() }
     }
 
+    // A scale about the icon itself would leave the shrunken panel a few
+    // dozen points off center near a corner. Solve for the fixed point of
+    // the transform including the panel's asymmetric vertical safe area.
+    private func folderTransition(in proxy: GeometryProxy) -> AnyTransition {
+        guard !reduceMotion else { return .opacity }
+        let size = proxy.size
+        let safe = proxy.safeAreaInsets
+        let m = LCHomeFolderMetrics(size: size, safeTop: safe.top, safeBottom: safe.bottom)
+        let scale = min(0.38, max(0.14, folderSide / max(1, m.width)))
+        let x = anchor.x * (size.width + safe.leading + safe.trailing) - safe.leading
+        let y = anchor.y * (size.height + safe.top + safe.bottom) - safe.top
+        let pivot = UnitPoint(x: (x - scale * size.width / 2) / max(1, size.width * (1 - scale)),
+                              y: (y - scale * (m.top + m.height / 2)) / max(1, size.height * (1 - scale)))
+        return .scale(scale: scale, anchor: pivot).combined(with: .opacity)
+    }
+
     private func dismissFolder() {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.245)) { openFolder = nil }
     }
@@ -414,6 +433,7 @@ struct LCHomeView: View {
                     pinned: pinned, canPin: pinned || apps.pins.count < LCHomeDock.limit, showDock: showDock,
                     open: { editing, point in
                         anchor = point
+                        folderSide = size
                         editOnOpen = editing
                         if editing { drag.setEditing(true) }
                         withAnimation(reduceMotion ? nil : .timingCurve(0.20, 0.76, 0.24, 1, duration: 0.34)) { openFolder = folder.id }
@@ -438,9 +458,15 @@ struct LCHomeView: View {
     private func appTile(_ app: Item, apps: Content, size: CGFloat, showName: Bool,
                          site: LCHomeDragSite) -> some View {
         let pinned = apps.pins.contains(app.id)
-        let remove: (() -> Void)? = apps.placement.containing(app.id) == nil ? nil : {
-            change(apps) { $0.takeOut(app.id) }
-        }
+        let remove: (() -> Void)?
+        if let parent = apps.placement.containing(app.id) {
+            remove = {
+                change(apps) {
+                    $0.drop(app.id, action: .takeOut(parent.id), roots: apps.roots,
+                            showDock: showDock, defaultName: "")
+                }
+            }
+        } else { remove = nil }
         let pin = LCHomePin(showDock: showDock, pinned: pinned,
                             enabled: pinned || apps.pins.count < LCHomeDock.limit,
                             site: searching ? nil : site, takeOut: remove) {
@@ -455,7 +481,7 @@ struct LCHomeView: View {
             minus = { change(apps) { $0.togglePin(app.id) } }
             label = "lc.home.unpin".loc
         } else {
-            if app.model.uiIsShared { minus = nil }
+            if app.model.uiIsShared || app.model.isAppRunning || app.model.isSigningInProgress { minus = nil }
             else { minus = { drag.requestRemoval(app.id) } }
             label = "lc.appBanner.uninstall".loc
         }

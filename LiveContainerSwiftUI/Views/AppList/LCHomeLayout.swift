@@ -216,8 +216,7 @@ enum LCHomeDrop: Equatable {
                 return .group(target)
             }
         }
-        let edge: LCHomeEdge = fraction < 0.23 ? .before : (fraction > 0.77 ? .after : .at)
-        return .move(zone, target, edge)
+        return .move(zone, target, LCHomeSlots.boundary(fraction: fraction) ?? .at)
     }
 }
 
@@ -232,6 +231,12 @@ struct LCHomeSlots {
     var top: CGFloat = 0
     var page: Int = 0
     var suffix: [String] = []
+
+    static func boundary(fraction: CGFloat) -> LCHomeEdge? {
+        if fraction < 0.23 { return .before }
+        if fraction > 0.77 { return .after }
+        return nil
+    }
 
     func frame(_ index: Int, in rect: CGRect, rtl: Bool) -> CGRect {
         let step = (rect.width - 2 * inset) / CGFloat(columns)

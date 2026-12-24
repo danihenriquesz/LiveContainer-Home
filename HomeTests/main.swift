@@ -503,6 +503,16 @@ do {
     let a = state.folders[0].id, b = state.folders[1].id
     let roots = [a,b] + Array(ids.dropFirst(4))
     let original = state
+    // Reproduce a diagonal exit onto the right edge of the fourth cell.
+    let firstRow = LCHomeSlots(ids: roots, columns: 4, rowHeight: 96, side: 62, inset: 20)
+    let gap = firstRow.inserting(ids[0], near: roots[3], edge: .before, fromEarlierPage: false)
+    precondition(gap[3] == ids[0])
+    let edge = LCHomeSlots.boundary(fraction: 0.95)!
+    precondition(edge == .after)
+    let after = firstRow.inserting(ids[0], near: roots[3], edge: edge, fromEarlierPage: false)
+    state.drop(ids[0], action: .move(.grid, roots[3], edge), roots: roots, showDock: true, defaultName: "")
+    precondition(after[4] == ids[0] && state.order[4] == ids[0])
+    state = original
     state.drop(ids[0], action: .group(a), roots: roots, showDock: true, defaultName: "")
     precondition(state == original)
     state.drop(ids[0], action: .move(.grid, ids[6], .after), roots: roots, showDock: true, defaultName: "")

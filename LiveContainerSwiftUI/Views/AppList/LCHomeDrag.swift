@@ -195,6 +195,7 @@ struct LCHomeDropArea: UIViewRepresentable {
 @MainActor
 final class LCHomeReflow: ObservableObject {
     @Published var lifted: String?
+    @Published var grouping: String?
     @Published private(set) var offsets: [String: CGSize] = [:]
     func shift(_ next: [String: CGSize], animated: Bool = true) {
         guard offsets != next else { return }
@@ -208,8 +209,9 @@ final class LCHomeReflow: ObservableObject {
     }
 }
 
-// Animate the complete tile, including the caption and badge. Slightly
-// different periods and directions keep the icons from marching in unison.
+// Move the complete tile, including the caption and badge. The reference
+// rocks ~2 degrees at 3.91 Hz with a separate 3.52 Hz vertical drift.
+// Offset the start phases, not the rates. No timer or layout per frame.
 struct LCHomeEditingTile: ViewModifier {
     @ObservedObject var flow: LCHomeReflow
     let id: String
@@ -221,12 +223,14 @@ struct LCHomeEditingTile: ViewModifier {
     @Environment(\.scenePhase) private var scene
     @Environment(\.layoutDirection) private var direction
     @State private var swing = false
+    @State private var bounce = false
 
     func body(content: Content) -> some View {
         let moving = editing && !reduceMotion && scene == .active
         let seed = UInt(bitPattern: id.hashValue)
         let sign: Double = seed & 1 == 0 ? 1 : -1
-        let angle = moving ? sign * (swing ? 1.55 : -1.55) : 0
+        let angle = moving ? sign * (swing ? 2.08 : -2.08) : 0
+        let lift: CGFloat = seed & 2 == 0 ? 0.46 : -0.46
         let delta = flow.offsets[id] ?? .zero
         let diameter = max(18, min(24, size * 0.38))
         return content
@@ -246,17 +250,23 @@ struct LCHomeEditingTile: ViewModifier {
                 }
             }
             .rotationEffect(.degrees(angle))
-            .offset(y: moving ? (swing ? 0.42 : -0.42) : 0)
-            .opacity(flow.lifted == id ? 0 : 1)
+            .offset(y: moving ? (bounce ? lift : -lift) : 0)
+            .opacity(flow.lifted == id || flow.grouping == id ? 0 : 1)
             .offset(delta)
             .onAppear { oscillate(moving, seed: seed) }
             .onChange(of: moving) { oscillate($0, seed: seed) }
     }
 
     private func oscillate(_ on: Bool, seed: UInt) {
-        guard on else { swing = false; return }
-        let halfCycle = 0.112 + Double((seed >> 2) % 7) * 0.004
-        withAnimation(.easeInOut(duration: halfCycle).repeatForever(autoreverses: true)) { swing = true }
+        guard on else {
+            swing = false
+            bounce = false
+            return
+        }
+        let rotation = Animation.easeInOut(duration: 0.128).repeatForever(autoreverses: true)
+        let vertical = Animation.easeInOut(duration: 0.142).repeatForever(autoreverses: true)
+        withAnimation(rotation.delay(Double((seed >> 2) % 16) * 0.008)) { swing = true }
+        withAnimation(vertical.delay(Double((seed >> 6) % 16) * 0.009)) { bounce = true }
     }
 }
 
@@ -307,9 +317,39 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             }
         }
 
-        func finish(accepted: Bool, immediately: Bool = false) {
+        // Preview the first thumbnail inside the new folder while the
+        // dragged app stays under the finger. No folder exists on disk yet.
+        func previewFolder(over icon: LCHomeDragControl, frame: CGRect) -> UIView? {
+            guard let window = lifted.superview else { return nil }
+            let plate = UIView(frame: frame.insetBy(dx: -frame.width * 0.1, dy: -frame.height * 0.1))
+            plate.backgroundColor = UIColor(white: 0.57, alpha: 0.43)
+            plate.isUserInteractionEnabled = false
+            plate.accessibilityElementsHidden = true
+            plate.layer.cornerCurve = .continuous
+            plate.layer.cornerRadius = plate.bounds.width * 0.224
+            let image = UIImageView(image: icon.artwork())
+            image.frame = frame.offsetBy(dx: -plate.frame.minX, dy: -plate.frame.minY)
+            image.layer.cornerCurve = .continuous
+            image.layer.cornerRadius = frame.width * 0.224
+            image.clipsToBounds = true
+            plate.addSubview(image)
+            window.insertSubview(plate, belowSubview: lifted)
+            let x = plate.bounds.width * (rtl ? 0.78 : 0.22)
+            UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.17, delay: 0,
+                           options: [.allowUserInteraction, .curveEaseOut]) {
+                image.center = CGPoint(x: x, y: plate.bounds.height * 0.22)
+                image.transform = CGAffineTransform(scaleX: 0.28, y: 0.28)
+            }
+            return plate
+        }
+
+        func finish(accepted: Bool, immediately: Bool = false, onLanding: (() -> Void)? = nil) {
             let view = lifted
-            guard !immediately, !UIAccessibility.isReduceMotionEnabled else { view.removeFromSuperview(); return }
+            guard !immediately, !UIAccessibility.isReduceMotionEnabled else {
+                onLanding?()
+                view.removeFromSuperview()
+                return
+            }
             let scale: CGFloat = accepted && grouping ? 0.235 : 1
             let target = accepted ? (landing ?? view.center) : origin
             UIView.animate(withDuration: accepted ? 0.24 : 0.17, delay: 0,
@@ -317,8 +357,11 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                            options: [.beginFromCurrentState, .allowUserInteraction]) {
                 view.center = target
                 view.transform = CGAffineTransform(scaleX: scale, y: scale)
-                view.alpha = 0
-            } completion: { _ in view.removeFromSuperview() }
+                if onLanding == nil { view.alpha = 0 }
+            } completion: { _ in
+                onLanding?()
+                view.removeFromSuperview()
+            }
         }
     }
 
@@ -344,7 +387,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
 
     func requestRemoval(_ id: String) {
         guard editing && !isDragging else { return }
-        controls.allObjects.first { $0.site?.id == id && $0.site?.zone == .grid }?.requestRemoval?()
+        controls.allObjects.first { $0.isEnabled && $0.site?.id == id && $0.site?.zone == .grid }?.requestRemoval?()
     }
 
     private lazy var hold: UILongPressGestureRecognizer = {
@@ -360,6 +403,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     private let feedback = UISelectionFeedbackGenerator()
     private var active: Token?
     private weak var highlighted: UIView?
+    private weak var folderPlate: UIView?
     private var preview: Target?
     private var groupWork: DispatchWorkItem?
     private var lastAction: LCHomeDrop?
@@ -408,6 +452,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                   site.owner === self, icon.isEnabled, !icon.bounds.isEmpty else { return }
             icon.cancelTracking(with: nil)
             icon.isHighlighted = false
+            if flow.lifted != nil { flow.lifted = nil }
             let token = Token(site: site, control: icon, window: window, start: start)
             token.sourcePage = pages.allObjects.first { area in
                 area.zone == site.zone && area.slots?.ids.contains(site.id) == true
@@ -427,12 +472,23 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             if token.moving {
                 motion.moved(in: window, ending: gesture.state == .ended)
                 token.lifted.center = CGPoint(x: token.origin.x + dx, y: token.origin.y + dy - 5)
-                trackEdge(point.x, in: window, token: token)
+                trackEdge(point, in: window, token: token)
                 let target = target(for: token, at: point, in: window)
                 if gesture.state == .ended {
                     if let target { remember(target, for: token) }
-                    reset(commit: target != nil)
-                    token.finish(accepted: target != nil)
+                    // Keep a single visible icon until its spring lands.
+                    // An interrupted or newer drag takes precedence.
+                    let settling = token.landing != nil && !token.grouping
+                    reset(commit: target != nil, settling: settling)
+                    if settling {
+                        let id = token.site.id
+                        token.finish(accepted: true) { [weak self] in
+                            guard let self, self.active == nil, self.flow.lifted == id else { return }
+                            self.flow.lifted = nil
+                        }
+                    } else {
+                        token.finish(accepted: target != nil)
+                    }
                     if let target { token.site.receive(token.site.id, target.action) }
                 } else {
                     highlight(target)
@@ -451,8 +507,15 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         }
     }
 
-    private func trackEdge(_ x: CGFloat, in window: UIWindow, token: Token) {
-        let side = x < 22 ? -1 : (x > window.bounds.width - 22 ? 1 : 0)
+    private func trackEdge(_ point: CGPoint, in window: UIWindow, token: Token) {
+        var rect = window.bounds
+        if case .folder = token.site.zone, !token.exited {
+            guard let page = pages.allObjects.first(where: { page in
+                page.zone == token.site.zone && page.convert(page.bounds, to: window).contains(point)
+            }) else { cancelTurn(); return }
+            rect = page.convert(page.bounds, to: window)
+        }
+        let side = point.x < rect.minX + 22 ? -1 : (point.x > rect.maxX - 22 ? 1 : 0)
         guard side != edge else { return }
         cancelTurn()
         guard side != 0 else { return }
@@ -477,13 +540,13 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         reset()
     }
 
-    private func reset(commit: Bool = false) {
+    private func reset(commit: Bool = false, settling: Bool = false) {
         cancelTurn()
         active?.exitWork?.cancel()
         clearGroup()
         preview = nil
         flow.shift([:], animated: !commit)
-        flow.lifted = nil
+        if !settling { flow.lifted = nil }
         active = nil
         candidate = nil
         if controls.count == 0 { hold.view?.removeGestureRecognizer(hold) }
@@ -552,11 +615,17 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         }
 
         let id = displayed[i]
-        if id == source.id { return samePage ? preview : nil }
         let frame = slots.frame(i, in: rect, rtl: rtl)
         let dx = (point.x - frame.midX) * (rtl ? -1 : 1) / slots.side
         let dy = (point.y - frame.midY) / slots.side
         let fraction = 0.5 + dx
+        // At an edge, address the original insertion boundary even if the
+        // live hole has already moved under the finger. Otherwise approaching
+        // a row end diagonally can leave the drop one position too early.
+        if i < slots.ids.count, let edge = LCHomeSlots.boundary(fraction: fraction) {
+            return insert(slots.ids[i], edge)
+        }
+        if id == source.id { return samePage ? preview : nil }
         let origin: LCHomeZone = token.exited ? .grid : source.zone
         guard let action = LCHomeDrop.resolve(source: source.id, from: origin, onto: id,
                                                in: zone, fraction: fraction) else { return nil }
@@ -568,7 +637,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             return insert(id, edge)
         default:
             if i < slots.ids.count {
-                return insert(slots.ids[i], .at)
+                return insert(slots.ids[i], zone == source.zone ? .at : .before)
             }
             return insert(id, .after)
         }
@@ -591,6 +660,8 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     private func clearGroup() {
         groupWork?.cancel()
         groupWork = nil
+        folderPlate?.removeFromSuperview()
+        if flow.grouping != nil { flow.grouping = nil }
         highlighted?.layer.removeAnimation(forKey: "home.drop")
         highlighted = nil
         lastAction = nil
@@ -614,6 +685,12 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                 guard let self, let token, self.active === token, self.lastAction == .group(id),
                       let view = self.controls.allObjects.first(where: { $0.site?.id == id }) else { return }
                 self.feedback.selectionChanged()
+                if !(view is LCHomeFolderIcon),
+                   let plate = token.previewFolder(over: view, frame: target.frame) {
+                    self.folderPlate = plate
+                    self.flow.grouping = id
+                    return
+                }
                 self.highlighted = view
                 let reduced = UIAccessibility.isReduceMotionEnabled
                 let pulse = CABasicAnimation(keyPath: reduced ? "opacity" : "transform.scale")
