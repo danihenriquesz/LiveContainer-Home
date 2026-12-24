@@ -630,6 +630,7 @@ class AppInfoProvider {
     }
     
     // Find and bring corresponding multitask view to front
+    @MainActor
     func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil, homeIcon: UIView? = nil) -> Bool {
         guard let view = apps.first(where: { $0.appUUID == uuid })?.view else { return false }
         attachHost()
@@ -648,6 +649,7 @@ class AppInfoProvider {
         }
     }
 
+    @MainActor
     private func animateViewAppearance(_ view: UIView, from center: CGPoint?, in window: UIWindow, homeIcon: UIView?) {
         let isHidden = view.isHidden || view.alpha < 0.1
         let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController

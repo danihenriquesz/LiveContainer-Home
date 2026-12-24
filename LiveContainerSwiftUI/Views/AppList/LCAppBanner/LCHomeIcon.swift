@@ -149,7 +149,7 @@ final class LCHomeIcon: LCHomeDragControl {
 @MainActor
 @objc(LCHomeLaunch)
 final class LCHomeLaunch: NSObject {
-    private final class Anchor {
+    @MainActor private final class Anchor {
         weak var icon: LCHomeIcon?
         let item: String?
         init(_ icon: LCHomeIcon) {
