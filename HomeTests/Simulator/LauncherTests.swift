@@ -434,15 +434,22 @@ final class LauncherTests: XCTestCase {
     }
 
     func testLastPageMenus() {
-        start(["-footer"])
+        start(["-footer", "-commandCheck"])
         showLastPage()
-        for (command, label) in [("add", "Choose an IPA file"), ("more", "Full app list")] {
+        // XCUIElement.tap() can try AXScrollToVisible on a Menu that's
+        // already fully on screen. Exercise its real hit area and check the
+        // command received by the host, including the second consecutive tap.
+        for (command, name, label, result) in [
+            ("add", "Add app", "Choose an IPA file", "installFile"),
+            ("more", "More options", "Full app list", "list")
+        ] {
             let item = control(command)
             XCTAssertTrue(item.waitForExistence(timeout: 5))
-            item.tap()
-            let action = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch
-            XCTAssertTrue(action.waitForExistence(timeout: 5))
-            action.tap()
+            XCTAssertTrue(item.isEnabled)
+            XCTAssertEqual(item.label, name)
+            checkMenuAtCenter(item, action: label)
+            XCTAssertTrue(app.staticTexts["command." + result].waitForExistence(timeout: 5))
+            XCTAssertEqual(control("search").value as? String, "2 / 2")
         }
     }
 

@@ -149,6 +149,7 @@ private struct MotionProbe: UIViewRepresentable {
 struct LauncherFixture: App {
     @State private var editing: LCHomeEditTarget?
     @State private var linkResult = "Waiting for an active scene"
+    @State private var commandResult = ""
 
     init() {
         LCObserveFramePacing()
@@ -361,9 +362,16 @@ struct LauncherFixture: App {
     private var home: some View {
         TabView {
             NavigationView {
-                LCHomeView(delegate: LCAppBannerDelegate { editing = LCHomeEditTarget($0) }, installing: false, progress: 0) { _ in }
-                    .navigationBarHidden(true)
-                    .modifier(LCHomeChrome())
+                LCHomeView(delegate: LCAppBannerDelegate { editing = LCHomeEditTarget($0) }, installing: false, progress: 0) { action in
+                    guard CommandLine.arguments.contains("-commandCheck") else { return }
+                    switch action {
+                    case .installFile: commandResult = "installFile"
+                    case .list: commandResult = "list"
+                    default: commandResult = "unexpected"
+                    }
+                }
+                .navigationBarHidden(true)
+                .modifier(LCHomeChrome())
             }.navigationViewStyle(.stack)
         }
         .environmentObject(SharedModel())
@@ -375,6 +383,9 @@ struct LauncherFixture: App {
             }
         }
         .overlay(alignment: .topTrailing) {
+            if !commandResult.isEmpty {
+                Text(commandResult).accessibilityIdentifier("command." + commandResult).allowsHitTesting(false)
+            }
             if CommandLine.arguments.contains("-probe") {
                 MotionProbe().frame(width: 20, height: 20).allowsHitTesting(false)
             }
