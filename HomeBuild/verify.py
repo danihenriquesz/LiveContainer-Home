@@ -88,7 +88,11 @@ def verify_appearance(path):
         assert shader.startswith(b"MTLB") and b"lcHomeLens" in shader
         print("OK: compiled Home refraction shader in the launcher framework")
         binary = ipa.read(ui + "LiveContainerSwiftUI")
-        for marker in (b"LCHomePageCoast", b"setPreferredFrameRateRange:", b"LCHomeInteractiveMotion",
+        # A 15-byte Swift string (the animation key) can be packed into
+        # immediate operands in optimized builds. Check the controller,
+        # animated property and rate selector in the UI binary itself.
+        for marker in (b"LCHomeTrackController", b"transform.translation.x",
+                       b"setPreferredFrameRateRange:", b"LCHomeInteractiveMotion",
                        b"LCHomeLauncherStyle", b"LCHomeAppearance.v1", b"shortcuts://create-shortcut", b"setAlternateIconName:completionHandler:"):
             assert marker in binary, marker
         strings = plistlib.loads(ipa.read(ui + "pt-PT.lproj/HomeAppearance.strings"))
