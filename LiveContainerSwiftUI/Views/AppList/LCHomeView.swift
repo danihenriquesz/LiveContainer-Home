@@ -152,7 +152,9 @@ struct LCHomeView: View {
             .overlay(alignment: .top) {
                 if drag.editing && !searching && openFolder == nil &&
                     proxy.size.height > 740 && proxy.safeAreaInsets.top >= 40 {
-                    editBar.offset(y: -16)
+                    // Keep the tap center below the status-bar hit region.
+                    // The grid starts 24 pt below this safe-area boundary.
+                    editBar.offset(y: -8)
                         .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
                 }
             }
@@ -239,10 +241,11 @@ struct LCHomeView: View {
     private func editLabel(_ label: String) -> some View {
         Text(verbatim: label).font(.system(size: 14, weight: .semibold))
             .foregroundColor(darkInk ? .black : .white)
-            .padding(.horizontal, 15).frame(height: 28)
+            .padding(.horizontal, 15).frame(height: 24)
             .background { LCHomeSurface(style: style, role: .field, shape: Capsule(), darkInk: darkInk)
                 .environment(\.colorScheme, darkInk ? .light : .dark) }
-            .contentShape(Capsule())
+            .padding(.bottom, 5)
+            .contentShape(Rectangle())
     }
 
     private func launcher(_ apps: Content, size: CGSize, dockMetrics: LCHomeDockMetrics, compact: Bool, topControls: Bool) -> some View {
