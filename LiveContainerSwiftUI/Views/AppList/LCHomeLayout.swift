@@ -198,6 +198,46 @@ struct LCHomeFolderMetrics {
     }
 }
 
+// Sample a fixed time, never an accumulated frame count. A paused or
+// dismantled tile has no pending animation which can revive on a new page.
+struct LCHomeRock {
+    let degrees: Double
+    let rise: CGFloat
+
+    init(moving: Bool, seed: UInt, time: TimeInterval) {
+        guard moving else { degrees = 0; rise = 0; return }
+        let rotation = time + Double((seed >> 2) % 16) * 0.008
+        let lift = time + Double((seed >> 6) % 16) * 0.009
+        degrees = (seed & 1 == 0 ? 2.08 : -2.08) * sin(rotation * .pi / 0.128)
+        rise = CGFloat((seed & 2 == 0 ? 0.46 : -0.46) * sin(lift * .pi / 0.142))
+    }
+}
+
+// One geometry for preview, landing and the live folder, including RTL.
+enum LCHomeFolderMotion {
+    static let open = 0.28
+    static let close = 0.215
+    static let hover = 0.15
+    static let vacancy = 0.105
+
+    static func thumbnail(_ index: Int, in box: CGRect, rtl: Bool) -> CGRect {
+        let w = box.width
+        let i = min(8, max(0, index))
+        let col = rtl ? 2 - i % 3 : i % 3
+        return CGRect(x: box.minX + w * (0.095 + 0.285 * CGFloat(col)),
+                      y: box.minY + w * (0.095 + 0.285 * CGFloat(i / 3)),
+                      width: w * 0.24, height: w * 0.24)
+    }
+
+    // Center entry and escape have distinct radii. A few points of hand
+    // motion must not replace a confirmed folder with an insertion gap.
+    static func captures(dx: CGFloat, dy: CGFloat, hovering: Bool) -> Bool {
+        let x: CGFloat = hovering ? 0.425 : 0.355
+        let y: CGFloat = hovering ? 0.55 : 0.415
+        return abs(dx) <= x && abs(dy) <= y
+    }
+}
+
 enum LCHomeZone: Equatable {
     case grid, dock, folder(String)
 }
@@ -210,13 +250,14 @@ enum LCHomeDrop: Equatable {
     // The middle of an icon groups two apps. The sides provide insertion
     // targets. A folder is always moved, never nested in another folder.
     static func resolve(source: String, from origin: LCHomeZone, onto target: String,
-                        in zone: LCHomeZone, fraction: CGFloat) -> Self? {
+                        in zone: LCHomeZone, fraction: CGFloat, dy: CGFloat = 0, hovering: Bool = false) -> Self? {
         guard target != source else { return nil }
         switch (origin, zone) {
         case let (.folder(a), .folder(b)) where a == b: break
         case (.folder, _), (_, .folder): return nil
         default:
-            if !source.hasPrefix("folder/"), (0.23...0.77).contains(fraction) {
+            if !source.hasPrefix("folder/"),
+               LCHomeFolderMotion.captures(dx: fraction - 0.5, dy: dy, hovering: hovering) {
                 return .group(target)
             }
         }
@@ -254,6 +295,23 @@ struct LCHomeSlots {
         let items = fromEarlierPage ? [source] + ids : ids
         let result = LCHomePlacement.inserting(source, into: items, near: target, edge: edge)
         return Array(result.dropFirst(fromEarlierPage ? 1 : 0))
+    }
+
+    // After committing a group the source vanishes and later cells close
+    // the gap. Start every surviving sibling at its *displayed* location,
+    // including the fixed commands, then spring its offset back to zero.
+    func groupOffsets(displayed: [String], source: String, target: String, earlier: Bool,
+                      in rect: CGRect, rtl: Bool) -> [String: CGSize] {
+        let before = displayed + suffix
+        let after = ids.filter { $0 != source } + suffix
+        var result: [String: CGSize] = [:]
+        for (i, id) in after.enumerated() where id != target {
+            let j = i - (earlier ? 1 : 0)
+            guard j >= 0, let old = before.firstIndex(of: id), j != old else { continue }
+            let a = frame(old, in: rect, rtl: rtl), b = frame(j, in: rect, rtl: rtl)
+            result[id] = CGSize(width: a.midX - b.midX, height: a.midY - b.midY)
+        }
+        return result
     }
 
     func offsets(for order: [String], source: String, in rect: CGRect, rtl: Bool) -> [String: CGSize] {

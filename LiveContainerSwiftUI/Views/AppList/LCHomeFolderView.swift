@@ -23,7 +23,8 @@ enum LCHomeFolderText {
 // used to build the lifted preview, with no snapshot of a transparent overlay.
 final class LCHomeFolderIcon: LCHomeDragControl {
     private let thumbnails = (0..<9).map { _ in UIImageView() }
-    var open: ((Bool, UnitPoint) -> Void)?
+    private(set) var memberCount = 0
+    var open: ((Bool, CGRect) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -43,7 +44,8 @@ final class LCHomeFolderIcon: LCHomeDragControl {
     }
     required init?(coder: NSCoder) { nil }
 
-    func display(_ images: [UIImage?]) {
+    func display(_ images: [UIImage?], count: Int) {
+        memberCount = count
         for (i, thumb) in thumbnails.enumerated() {
             let image = i < images.count ? images[i] : nil
             if thumb.image !== image { thumb.image = image }
@@ -55,25 +57,18 @@ final class LCHomeFolderIcon: LCHomeDragControl {
         super.layoutSubviews()
         let w = bounds.width
         layer.cornerRadius = w * 0.224
-        let gap = w * 0.045
-        let inset = w * 0.095
-        let side = (w - inset * 2 - gap * 2) / 3
         let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
         for (i, image) in thumbnails.enumerated() {
-            let col = rtl ? 2 - (i % 3) : (i % 3)
-            image.frame = CGRect(x: inset + CGFloat(col) * (side + gap),
-                                 y: inset + CGFloat(i / 3) * (side + gap),
-                                 width: side, height: side)
-            image.layer.cornerRadius = side * 0.224
+            image.frame = LCHomeFolderMotion.thumbnail(i, in: bounds, rtl: rtl)
+            image.layer.cornerRadius = image.bounds.width * 0.224
         }
     }
 
     func reveal(editing: Bool) {
         guard site?.owner.isDragging != true, let window else { return }
         let center = convert(CGPoint(x: bounds.midX, y: bounds.midY), to: window)
-        let anchor = UnitPoint(x: center.x / max(window.bounds.width, 1),
-                               y: center.y / max(window.bounds.height, 1))
-        open?(editing, anchor)
+        open?(editing, CGRect(x: center.x - bounds.width / 2, y: center.y - bounds.height / 2,
+                              width: bounds.width, height: bounds.height))
     }
 
     @objc private func activate() { reveal(editing: false) }
@@ -87,7 +82,7 @@ struct LCHomeFolderPreview: UIViewRepresentable {
     let pinned: Bool
     let canPin: Bool
     let showDock: Bool
-    let open: (Bool, UnitPoint) -> Void
+    let open: (Bool, CGRect) -> Void
     let ungroup: () -> Void
     let pin: () -> Void
     @ObservedObject private var looks = LCHomeLooks.shared
@@ -100,7 +95,7 @@ struct LCHomeFolderPreview: UIViewRepresentable {
         icon.open = open
         icon.accessibilityLabel = "\(LCHomeFolderText.folder), \(folder.name), \(members.count)"
         icon.accessibilityIdentifier = "home.folder"
-        icon.display(members.prefix(9).map { $0.model.homeIcon(dark) })
+        icon.display(members.prefix(9).map { $0.model.homeIcon(dark) }, count: members.count)
         icon.actions = { [weak icon] in
             var actions = [UIAction(title: LCHomeFolderText.rename, image: UIImage(systemName: "pencil")) { [weak icon] _ in
                 icon?.reveal(editing: true)
@@ -132,13 +127,149 @@ struct LCHomeFolderBackdrop: View {
     }
 }
 
+// The source and identity stay together for the entire presentation. Closing
+// updates only the overlay. A late completion can never close a newer folder.
+@MainActor
+final class LCHomeFolderSession: ObservableObject {
+    let id: String
+    let source: CGRect
+    let rename: Bool
+    @Published private(set) var closing = false
+
+    init(id: String, source: CGRect, rename: Bool) {
+        self.id = id
+        self.source = source
+        self.rename = rename
+    }
+
+    func dismiss() {
+        if !closing { closing = true }
+    }
+}
+
+// One layer carries the entire card from the real icon bounds to the resting
+// panel. The title, hit surface and blur are never inside this transform.
+private struct LCHomeFolderZoom<Card: View>: UIViewControllerRepresentable {
+    let source: CGRect
+    let closing: Bool
+    let reduced: Bool
+    let finished: () -> Void
+    let card: Card
+
+    func makeUIViewController(context: Context) -> LCHomeCardController {
+        LCHomeCardController()
+    }
+
+    func updateUIViewController(_ controller: LCHomeCardController, context: Context) {
+        controller.update(AnyView(card), source: source, closing: closing, reduced: reduced, finished: finished)
+    }
+}
+
+private final class LCHomeCardController: UIViewController {
+    private let host = UIHostingController(rootView: AnyView(EmptyView()))
+    private let motion = LCHomeMotion()
+    private var source = CGRect.zero
+    private var closing = false
+    private var reduced = false
+    private var opened = false
+    private var finished: (() -> Void)?
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        addChild(host)
+        host.view.backgroundColor = .clear
+        host.view.isHidden = true
+        view.addSubview(host.view)
+        host.didMove(toParent: self)
+    }
+
+    func update(_ card: AnyView, source: CGRect, closing: Bool, reduced: Bool, finished: @escaping () -> Void) {
+        guard !self.closing else { return }
+        loadViewIfNeeded()
+        self.source = source
+        self.reduced = reduced
+        if closing {
+            self.closing = true
+            self.finished = finished
+            view.isUserInteractionEnabled = false
+            if opened { animate(closing: true) }
+            else { DispatchQueue.main.async { [weak self] in self?.finish() } }
+        } else {
+            host.rootView = card
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        host.view.frame = view.bounds
+        openIfReady()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        openIfReady()
+    }
+
+    private func openIfReady() {
+        guard !opened, !closing, view.window != nil, !view.bounds.isEmpty else { return }
+        opened = true
+        host.view.frame = view.bounds
+        host.view.isHidden = false
+        host.view.layoutIfNeeded()
+        animate(closing: false)
+    }
+
+    private func finish() {
+        let callback = finished
+        finished = nil
+        callback?()
+    }
+
+    private func animate(closing: Bool) {
+        let window = view.window
+        motion.moved(in: window, ending: true)
+        let layer = host.view.layer
+        let box = view.convert(source, from: window)
+        let fromIcon = CGAffineTransform(translationX: box.midX - view.bounds.midX, y: box.midY - view.bounds.midY)
+            .scaledBy(x: box.width / max(1, view.bounds.width), y: box.height / max(1, view.bounds.height))
+        let small = CATransform3DMakeAffineTransform(fromIcon)
+        let duration = reduced ? 0.12 : (closing ? LCHomeFolderMotion.close : LCHomeFolderMotion.open)
+        let change = CABasicAnimation(keyPath: reduced ? "opacity" : "transform")
+        if reduced {
+            change.fromValue = closing ? 1 : 0
+            change.toValue = closing ? 0 : 1
+        } else {
+            // A quick tap outside reverses from the visible frame.
+            let current = layer.presentation()?.transform ?? CATransform3DIdentity
+            change.fromValue = NSValue(caTransform3D: closing ? current : small)
+            change.toValue = NSValue(caTransform3D: closing ? small : CATransform3DIdentity)
+        }
+        change.timingFunction = closing
+            ? CAMediaTimingFunction(controlPoints: 0.26, 0.04, 0.28, 1)
+            : CAMediaTimingFunction(controlPoints: 0.22, 0.34, 0.40, 1)
+        change.duration = duration
+        LCHomeMotion.pace(change, in: window)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if closing {
+            // Hold the final frame until SwiftUI removes this controller.
+            change.fillMode = .forwards
+            change.isRemovedOnCompletion = false
+            CATransaction.setCompletionBlock { [weak self] in self?.finish() }
+        }
+        layer.add(change, forKey: "home.folder.zoom")
+        CATransaction.commit()
+    }
+}
+
 struct LCHomeFolderPanel<Tile: View>: View {
     let folder: LCHomeFolder
     let members: [LCHomeItem<LCAppModel>]
     @ObservedObject var drag: LCHomeDrag
     let style: LCHomeLauncherStyle
-    let startEditing: Bool
-    let close: () -> Void
+    @ObservedObject var session: LCHomeFolderSession
+    let finished: () -> Void
     let rename: (String) -> Void
     let tile: (LCHomeItem<LCAppModel>, CGFloat, @escaping (Int) -> Void) -> Tile
     @State private var page = 0
@@ -152,21 +283,29 @@ struct LCHomeFolderPanel<Tile: View>: View {
         GeometryReader { proxy in
             let metrics = LCHomeFolderMetrics(size: proxy.size, safeTop: proxy.safeAreaInsets.top,
                                               safeBottom: proxy.safeAreaInsets.bottom)
+            let showing = appeared && !session.closing
             ZStack(alignment: .top) {
+                LCHomeFolderBackdrop()
+                    .allowsHitTesting(false)
+                    .opacity(showing ? 1 : 0)
+                    .animation(.easeOut(duration: reduceMotion ? 0.12 : (showing ? 0.20 : 0.17)), value: showing)
                 backdrop
-                ZStack(alignment: .top) {
-                    folderPages(metrics)
-                        .offset(y: metrics.top)
-                    title(metrics)
-                        .opacity(appeared ? 1 : 0)
-                        .offset(y: metrics.titleY - metrics.titleHeight / 2)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                LCHomeFolderZoom(source: session.source, closing: session.closing, reduced: reduceMotion,
+                                 finished: finished, card: folderPages(metrics))
+                    .frame(width: metrics.width, height: metrics.height)
+                    .offset(y: metrics.top)
+                title(metrics)
+                    .frame(width: metrics.width * 0.956, height: metrics.titleHeight)
+                    .offset(y: metrics.titleY - metrics.titleHeight / 2)
+                    .opacity(showing ? 1 : 0)
+                    .animation(.easeOut(duration: showing ? 0.14 : 0.09)
+                        .delay(showing && !reduceMotion ? 0.135 : 0), value: showing)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
+            .allowsHitTesting(!session.closing)
             .onAppear {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15).delay(0.13)) { appeared = true }
-                if startEditing { edit() }
+                appeared = true
+                if session.rename { edit() }
             }
         }
         .onChange(of: drag.editing) { if !$0 { commitName() } }
@@ -251,28 +390,37 @@ struct LCHomeFolderPanel<Tile: View>: View {
         .environment(\.colorScheme, .dark)
     }
 
+    private func grid(_ m: LCHomeFolderMetrics, at i: Int, count: Int) -> some View {
+        let items = m.slice(members, page: i)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0), count: m.columns), spacing: 0) {
+            ForEach(items) { item in
+                member(item, metrics: m, count: count)
+                    .frame(height: m.rowHeight, alignment: .top)
+            }
+        }
+        .padding(.horizontal, m.horizontalPadding)
+        .padding(.top, m.verticalPadding)
+        .frame(width: m.width, height: m.height, alignment: .top)
+        .background(LCHomeDropArea(drag: drag, zone: .folder(folder.id),
+            slots: LCHomeSlots(ids: items.map(\.id), columns: m.columns, rowHeight: m.rowHeight,
+                               side: m.side, inset: m.horizontalPadding, top: m.verticalPadding, page: i)))
+    }
+
     private func folderPages(_ m: LCHomeFolderMetrics) -> some View {
         let count = m.pages(for: members.count)
         let shape = RoundedRectangle(cornerRadius: min(m.width, m.height) * 0.126, style: .continuous)
-        return TabView(selection: $page) {
-            ForEach(0..<count, id: \.self) { i in
-                let items = m.slice(members, page: i)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0), count: m.columns), spacing: 0) {
-                    ForEach(items) { item in
-                        member(item, metrics: m, count: count)
-                            .frame(height: m.rowHeight, alignment: .top)
+        return ZStack {
+            if count == 1 {
+                grid(m, at: 0, count: 1)
+            } else {
+                TabView(selection: $page) {
+                    ForEach(0..<count, id: \.self) { i in
+                        grid(m, at: i, count: count).tag(i)
                     }
                 }
-                .padding(.horizontal, m.horizontalPadding)
-                .padding(.top, m.verticalPadding)
-                .frame(width: m.width, height: m.height, alignment: .top)
-                .background(LCHomeDropArea(drag: drag, zone: .folder(folder.id),
-                    slots: LCHomeSlots(ids: items.map(\.id), columns: m.columns, rowHeight: m.rowHeight,
-                                       side: m.side, inset: m.horizontalPadding, top: m.verticalPadding, page: i)))
-                .tag(i)
+                .tabViewStyle(.page(indexDisplayMode: .never))
             }
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
         .frame(width: m.width, height: m.height)
         .clipShape(shape)
         .background { LCHomeSurface(style: style, role: .folder, shape: shape) }
@@ -312,7 +460,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
 
     private func dismissOrCommit() {
         if editing { commitName() }
-        else { close() }
+        else { session.dismiss() }
     }
 
     private func commitName() {

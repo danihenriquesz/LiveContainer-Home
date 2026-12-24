@@ -226,11 +226,7 @@ final class LCHomeTrackController: UIViewController, UIGestureRecognizerDelegate
     }
 
     private func peak() -> Int {
-        guard let window = view.window, let scene = window.windowScene else { return 0 }
-        let process = ProcessInfo.processInfo
-        return LCHomeCoast.peak(maximum: scene.screen.maximumFramesPerSecond,
-            active: !window.isHidden && scene.activationState == .foregroundActive,
-            lowPower: process.isLowPowerModeEnabled, hot: process.thermalState.rawValue >= ProcessInfo.ThermalState.serious.rawValue)
+        LCHomeMotion.peak(in: view.window)
     }
 
     static func animation(curve: LCHomeCoast, from: CGFloat, to: CGFloat, peak: Int) -> CABasicAnimation {

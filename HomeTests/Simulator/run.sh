@@ -64,13 +64,16 @@ xcrun simctl terminate "$phone" "$bundle" || true
 # A focused run is useful when changing the paging or compositing path.
 # Default runs still exercise the entire launcher test suite.
 case "${HOME_TEST_SCOPE:-}" in
+    folders) tests=(AddToFolder DockMinusOnlyUnpins EditInsideFolder EmptySpaceEditing FastFolderDrop
+                   FolderMemberOrder FolderPages FramePreferencesInTwoWindows GroupApps LiveVacancy
+                   MoveWholeFolder PullOutAndPlace RenameAndReturn StationaryMenu) ;;
     coast) tests=(FlickAndReturn FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe
                   PhotoResume PhotoPageRoundTrip DropOnLastCommand StationaryMenu) ;;
     motion) tests=(BarScrubbing FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe
                    GlassTransmission PhotoResume PhotoPageRoundTrip PresetAfterPhoto DropOnLastCommand FlickAndReturn) ;;
     *) tests=() ;;
 esac
-if [[ "${HOME_TEST_SCOPE:-}" == motion || "${HOME_TEST_SCOPE:-}" == coast ]]; then
+if (( ${#tests[@]} )); then
     for test in "${tests[@]}"; do
         args+=("-only-testing:LauncherTests/LauncherTests/test$test")
     done

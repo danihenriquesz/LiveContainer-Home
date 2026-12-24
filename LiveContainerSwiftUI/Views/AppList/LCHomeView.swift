@@ -94,12 +94,10 @@ struct LCHomeView: View {
     @AppStorage("LCHomeNames") private var names = true
     @AppStorage("LCHomeLarge") private var large = false
     @StateObject private var board = LCHomeBoard()
-    @State private var anchor: UnitPoint = .center
-    @State private var folderSide: CGFloat = 62
-    @State private var editOnOpen = false
+    @State private var session: LCHomeFolderSession?
+    private var openFolder: String? { session?.id }
     @State private var ungroup: LCHomeFolder?
     @State private var previousCapacity = 0
-    @State private var openFolder: String?
     @StateObject private var drag = LCHomeDrag()
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -164,16 +162,10 @@ struct LCHomeView: View {
         .allowsHitTesting(openFolder == nil)
         .accessibilityHidden(openFolder != nil)
         .overlay {
-            GeometryReader { proxy in
-                if let id = openFolder, case let .folder(folder, members)? = apps.groups[id] {
-                    LCHomeFolderBackdrop()
-                        .allowsHitTesting(false)
-                        .transition(.opacity)
-                    folderPanel(folder, members: members, apps: apps)
-                        .id(id).transition(folderTransition(in: proxy))
-                }
+            if let session, case let .folder(folder, members)? = apps.groups[session.id] {
+                folderPanel(folder, members: members, apps: apps, session: session)
+                    .id(ObjectIdentifier(session)).transition(.identity)
             }
-            .allowsHitTesting(openFolder != nil)
         }
         // Keep the entire launcher in the same coordinate system while naming
         // a folder. Search alone follows the on-screen keyboard.
@@ -211,11 +203,11 @@ struct LCHomeView: View {
         .onChange(of: query) { _ in if searching { page = 0 } }
         .onChange(of: showDock) { _ in page = 0 }
         .onChange(of: apps.visible.map(\.id)) { _ in
-            if let id = openFolder, apps.groups[id] == nil { openFolder = nil }
+            if let id = openFolder, apps.groups[id] == nil { session = nil }
             if !apps.visible.isEmpty { board.save(apps.placement.saved, sorter: sorter) }
         }
         .onChange(of: shared.selectedTab) { tab in
-            if tab != .apps { drag.setEditing(false); openFolder = nil; closeSearch() }
+            if tab != .apps { drag.setEditing(false); session = nil; closeSearch() }
         }
     }
 
@@ -315,7 +307,7 @@ struct LCHomeView: View {
                 ForEach(commands, id: \.self) { command in
                     commandTile(command, size: layout.icon)
                         .modifier(LCHomeEditingTile(flow: drag.flow, id: "command/" + command.rawValue,
-                                                    editing: drag.editing, size: layout.icon))
+                                                    editing: drag.editing && openFolder == nil, size: layout.icon))
                         .frame(height: row, alignment: .top)
                 }
             }
@@ -367,17 +359,17 @@ struct LCHomeView: View {
         withAnimation(reduceMotion || !animate ? nil : .spring(response: 0.28, dampingFraction: 0.89)) {
             board.save(updated, sorter: sorter)
             if let id = openFolder, !next.folders.contains(where: { $0.id == id }) {
-                openFolder = nil
+                session = nil
             }
         }
     }
 
-    private func drop(_ source: String, action: LCHomeDrop, apps: Content) {
-        guard !searching else { return }
+    private func drop(_ source: String, action: LCHomeDrop, apps: Content) -> String? {
+        guard !searching else { return nil }
         // Siblings have already sprung into their new slots. Commit their
         // new indices without running a second layout animation in reverse.
         let animate: Bool
-        if case .move = action { animate = false } else { animate = true }
+        if case .takeOut = action { animate = true } else { animate = false }
         change(apps, animate: animate) { state in
             let names = Set(state.folders.map(\.name))
             let base = LCHomeFolderText.newFolder
@@ -390,26 +382,12 @@ struct LCHomeView: View {
             state.drop(source, action: action, roots: apps.roots, showDock: showDock, defaultName: candidate)
         }
         if case .takeOut = action { dismissFolder() }
-    }
-
-    // A scale about the icon itself would leave the shrunken panel a few
-    // dozen points off center near a corner. Solve for the fixed point of
-    // the transform including the panel's asymmetric vertical safe area.
-    private func folderTransition(in proxy: GeometryProxy) -> AnyTransition {
-        guard !reduceMotion else { return .opacity }
-        let size = proxy.size
-        let safe = proxy.safeAreaInsets
-        let m = LCHomeFolderMetrics(size: size, safeTop: safe.top, safeBottom: safe.bottom)
-        let scale = min(0.38, max(0.14, folderSide / max(1, m.width)))
-        let x = anchor.x * (size.width + safe.leading + safe.trailing) - safe.leading
-        let y = anchor.y * (size.height + safe.top + safe.bottom) - safe.top
-        let pivot = UnitPoint(x: (x - scale * size.width / 2) / max(1, size.width * (1 - scale)),
-                              y: (y - scale * (m.top + m.height / 2)) / max(1, size.height * (1 - scale)))
-        return .scale(scale: scale, anchor: pivot).combined(with: .opacity)
+        if case .group = action { return board.saved.folders.first { $0.members.contains(source) }?.id }
+        return nil
     }
 
     private func dismissFolder() {
-        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.245)) { openFolder = nil }
+        session?.dismiss()
     }
 
     private func dragSite(id: String, zone: LCHomeZone, apps: Content, pages: Int,
@@ -434,12 +412,11 @@ struct LCHomeView: View {
             VStack(spacing: 5) {
                 LCHomeFolderPreview(folder: folder, members: members, site: site,
                     pinned: pinned, canPin: pinned || apps.pins.count < LCHomeDock.limit, showDock: showDock,
-                    open: { editing, point in
-                        anchor = point
-                        folderSide = size
-                        editOnOpen = editing
+                    open: { editing, frame in
+                        guard session == nil else { return }
+                        drag.pageMoved(ending: true)
                         if editing { drag.setEditing(true) }
-                        withAnimation(reduceMotion ? nil : .timingCurve(0.20, 0.76, 0.24, 1, duration: 0.34)) { openFolder = folder.id }
+                        session = LCHomeFolderSession(id: folder.id, source: frame, rename: editing)
                     }, ungroup: { change(apps) { $0.dissolve(folder.id) } },
                     pin: { change(apps) { $0.togglePin(folder.id) } })
                     .frame(width: size, height: size)
@@ -448,7 +425,7 @@ struct LCHomeView: View {
                 if showName { caption(folder.name) }
             }
             .frame(maxWidth: .infinity)
-            .modifier(LCHomeEditingTile(flow: drag.flow, id: folder.id, editing: drag.editing, size: size,
+            .modifier(LCHomeEditingTile(flow: drag.flow, id: folder.id, editing: drag.editing && openFolder == nil, size: size,
                 label: (pinned && showDock ? "lc.home.unpin".loc : LCHomeFolderText.dissolve) + ", " + folder.name,
                 minus: {
                     if pinned && showDock { change(apps) { $0.togglePin(folder.id) } }
@@ -495,14 +472,18 @@ struct LCHomeView: View {
             if showName { caption(app.model.homeName) }
         }
         .frame(maxWidth: .infinity)
-        .modifier(LCHomeEditingTile(flow: drag.flow, id: app.id, editing: drag.editing && !searching,
+        .modifier(LCHomeEditingTile(flow: drag.flow, id: app.id,
+            editing: drag.editing && !searching && (openFolder == nil || remove != nil),
             size: size, label: label + ", " + app.model.homeName, minus: minus))
     }
 
-    private func folderPanel(_ folder: LCHomeFolder, members: [Item], apps: Content) -> some View {
+    private func folderPanel(_ folder: LCHomeFolder, members: [Item], apps: Content,
+                             session: LCHomeFolderSession) -> some View {
         let pageCount = max(1, (apps.grid.count + (primary ? 2 : 1) + max(1, previousCapacity) - 1) / max(1, previousCapacity))
         return LCHomeFolderPanel(folder: folder, members: members, drag: drag, style: style,
-            startEditing: editOnOpen, close: dismissFolder,
+            session: session, finished: {
+                if self.session === session { self.session = nil }
+            },
             rename: { name in change(apps) { $0.rename(folder.id, to: name) } },
             tile: { item, size, turn in
                 let site = dragSite(id: item.id, zone: .folder(folder.id), apps: apps, pages: pageCount, turnInside: turn)
@@ -545,7 +526,7 @@ struct LCHomeView: View {
                 .accessibilityLabel(shortcut.title)
                 .accessibilityIdentifier("home.\(shortcut.rawValue)")
                 .modifier(LCHomeEditingTile(flow: drag.flow, id: "shortcut/" + shortcut.rawValue,
-                                            editing: drag.editing, size: metrics.icon))
+                                            editing: drag.editing && openFolder == nil, size: metrics.icon))
             }
         }
         .padding(.horizontal, metrics.inset)

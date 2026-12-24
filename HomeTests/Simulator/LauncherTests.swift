@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 
 @MainActor
 final class LauncherTests: XCTestCase {
@@ -26,6 +27,46 @@ final class LauncherTests: XCTestCase {
         frame.lifetime = .keepAlways
         add(frame)
     }
+    // A badge disappearing is not evidence that the icon stopped. Read
+    // rendered pixels from fixed screen rectangles, not the accessibility
+    // frames, which stay unchanged during a presentation-layer animation.
+    private func rendered(_ boxes: [CGRect]) -> [[UInt8]] {
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage else {
+            XCTFail("No screen image")
+            return []
+        }
+        let scale = CGFloat(screen.width) / app.frame.width
+        return boxes.map { box -> [UInt8] in
+            let region = box.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+            guard let icon = screen.cropping(to: region) else {
+                XCTFail("Icon not visible")
+                return []
+            }
+            var pixels = [UInt8](repeating: 0, count: 64 * 64)
+            pixels.withUnsafeMutableBytes { bytes in
+                let gray = CGContext(data: bytes.baseAddress, width: 64, height: 64, bitsPerComponent: 8,
+                    bytesPerRow: 64, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+                XCTAssertNotNil(gray)
+                gray?.draw(icon, in: CGRect(x: 0, y: 0, width: 64, height: 64))
+            }
+            return pixels
+        }
+    }
+
+    private func assertAtRest(_ boxes: [CGRect], baseline: [[UInt8]]? = nil) {
+        Thread.sleep(forTimeInterval: 0.34)
+        let reference = baseline ?? rendered(boxes)
+        for delay in [0.061, 0.137, 0.217] {
+            Thread.sleep(forTimeInterval: delay)
+            let now = rendered(boxes)
+            XCTAssertEqual(now.count, boxes.count)
+            for (index, pair) in zip(reference, now).enumerated() {
+                let changed = zip(pair.0, pair.1).filter { abs(Int($0.0) - Int($0.1)) > 20 }.count
+                XCTAssertLessThan(changed, 40, "Icon \(index) is still moving after editing")
+            }
+        }
+    }
+
     func offPanel() {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.49, dy: 0.085)).tap()
     }
@@ -473,10 +514,12 @@ final class LauncherTests: XCTestCase {
         let title = app.buttons["home.folder.title"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         let initial = tile(0).frame
+        let titleY = title.frame.midY
         picture("Open")
         title.tap()
         let input = app.textFields["home.folder.nameField"].firstMatch
         XCTAssertTrue(input.waitForExistence(timeout: 4))
+        XCTAssertEqual(input.frame.midY, titleY, accuracy: 3)
         input.typeText(" Pro")
         picture("Keyboard")
         XCTAssertEqual(tile(0).frame.minY, initial.minY, accuracy: 2)
@@ -508,12 +551,53 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "home.folder").count, 2)
     }
 
+    func testAddToFolder() {
+        start(["-one", "-glass"])
+        let first = folder.frame
+        center(tile(2)).press(forDuration: 0.65, thenDragTo: center(folder), withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        XCTAssertTrue(tile(2).waitForNonExistence(timeout: 4))
+        center(control("done")).tap()
+        XCTAssertEqual(folder.frame.midX, first.midX, accuracy: 2)
+        folder.tap()
+        XCTAssertTrue(tile(2).waitForExistence(timeout: 5))
+        XCTAssertLessThan(tile(1).frame.midX, tile(2).frame.midX)
+        picture("AddedToExistingFolder")
+        offPanel()
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        XCTAssertTrue(tile(2).waitForNonExistence(timeout: 4))
+        app.terminate()
+        start(["-one", "-restore"])
+        folder.tap()
+        XCTAssertTrue(tile(2).waitForExistence(timeout: 5))
+    }
+
+    func testFastFolderDrop() {
+        start(["-one", "-glass"])
+        let target = tile(2).frame
+        center(tile(3)).press(forDuration: 0.60, thenDragTo: center(tile(2)), withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        XCTAssertTrue(tile(3).waitForNonExistence(timeout: 4))
+        center(control("done")).tap()
+        let created = app.buttons.matching(identifier: "home.folder").element(boundBy: 1)
+        XCTAssertTrue(created.waitForExistence(timeout: 5))
+        XCTAssertEqual(created.frame.midX, target.midX, accuracy: 2)
+        created.tap()
+        XCTAssertTrue(tile(2).waitForExistence(timeout: 5))
+        XCTAssertTrue(tile(3).exists)
+        XCTAssertLessThan(tile(2).frame.midX, tile(3).frame.midX)
+        offPanel()
+        XCTAssertTrue(created.waitForExistence(timeout: 5))
+    }
+
     func testEmptySpaceEditing() {
         start(["-one", "-glass"])
         let blank = app.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.59))
         let done = control("done")
         let badge = control("minus.local/sample2")
         let origin = tile(2).frame
+        let boxes = [origin, tile(3).frame, control("settings").frame]
+        let rest = rendered(boxes)
         XCTAssertFalse(badge.exists)
         blank.press(forDuration: 0.8)
         XCTAssertTrue(done.waitForExistence(timeout: 4))
@@ -524,11 +608,13 @@ final class LauncherTests: XCTestCase {
         center(done).tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 4))
         XCTAssertFalse(badge.exists)
+        assertAtRest(boxes, baseline: rest)
         blank.press(forDuration: 0.8)
         XCTAssertTrue(done.waitForExistence(timeout: 4))
         blank.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 4))
         XCTAssertEqual(tile(2).frame.midX, origin.midX, accuracy: 2)
+        assertAtRest(boxes, baseline: rest)
     }
 
     func testLiveVacancy() {
@@ -543,6 +629,8 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(tile(3).frame.midX, old.midX, accuracy: 2)
         XCTAssertEqual(tile(2).frame.midX, end.midX, accuracy: 2)
         center(control("done")).tap()
+        XCTAssertTrue(control("done").waitForNonExistence(timeout: 4))
+        assertAtRest([tile(2).frame, tile(3).frame, control("settings").frame])
         app.terminate()
         start(["-restore", "-one"])
         XCTAssertEqual(tile(3).frame.midX, old.midX, accuracy: 2)

@@ -470,6 +470,45 @@ precondition(hosts.connectMain("new", connected: ["new"]))
 precondition(hosts.discard("main") == nil && hosts.main == "new")
 print("OK: scene reconnection, duplicate launch, independent windows, stale discard")
 
+// Exiting edit mode must clear both components at every phase, including
+// a second edit cycle and a resume at a much later display timestamp.
+do {
+    for seed in UInt(0)..<256 {
+        var changed = false
+        for frame in 0..<90 {
+            let time = 806_000_000.0 + Double(frame) / 120
+            let pose = LCHomeRock(moving: true, seed: seed, time: time)
+            precondition(abs(pose.degrees) <= 2.08 && abs(pose.rise) <= 0.46)
+            if abs(pose.degrees) > 2 && abs(pose.rise) > 0.10 { changed = true }
+            let still = LCHomeRock(moving: false, seed: seed, time: time)
+            precondition(still.degrees == 0 && still.rise == 0)
+        }
+        precondition(changed)
+    }
+    let box = CGRect(x: 107, y: 58, width: 62, height: 62)
+    for i in 0..<9 {
+        let a = LCHomeFolderMotion.thumbnail(i, in: box, rtl: false)
+        let b = LCHomeFolderMotion.thumbnail(i, in: box, rtl: true)
+        precondition(box.contains(a) && box.contains(b) && a.midY == b.midY)
+        precondition(abs((a.midX + b.midX) / 2 - box.midX) < 0.01)
+    }
+    for sign: CGFloat in [-1, 1] {
+        let id = "folder/test"
+        func hover(_ x: CGFloat, _ y: CGFloat, _ active: Bool) -> LCHomeDrop? {
+            LCHomeDrop.resolve(source: "A", from: .grid, onto: id, in: .grid,
+                               fraction: 0.5 + sign * x, dy: sign * y, hovering: active)
+        }
+        precondition(hover(0.31, 0.38, false) == .group(id))
+        precondition(hover(0.39, 0.45, false) != .group(id))
+        precondition(hover(0.39, 0.45, true) == .group(id))
+        precondition(hover(0.45, 0, true) != .group(id))
+        precondition(hover(0, 0.6, true) != .group(id))
+    }
+    precondition(LCHomeFolderMotion.close < LCHomeFolderMotion.open)
+    precondition(LCHomeFolderMotion.vacancy < LCHomeFolderMotion.hover)
+    print("OK: 23040 motion and stop samples, folder thumbnail geometry and center hysteresis")
+}
+
 // Move entire folders, insert apps into gaps and move members across pages.
 // Model the visible hole independently of animation and view recycling.
 do {
@@ -494,6 +533,16 @@ do {
                         let start = slots.frame(i, in: rect, rtl: rtl)
                         let end = slots.frame(shown.firstIndex(of: id)!, in: rect, rtl: rtl)
                         precondition(start.offsetBy(dx: shift.width, dy: shift.height) == end)
+                    }
+                    let origins = slots.groupOffsets(displayed: shown, source: source, target: target,
+                                                     earlier: false, in: rect, rtl: rtl)
+                    let final = ids.filter { $0 != source } + slots.suffix
+                    let before = shown + slots.suffix
+                    for (i, id) in final.enumerated() where id != target {
+                        let shift = origins[id] ?? .zero
+                        let start = slots.frame(before.firstIndex(of: id)!, in: rect, rtl: rtl)
+                        let end = slots.frame(i, in: rect, rtl: rtl)
+                        precondition(end.offsetBy(dx: shift.width, dy: shift.height) == start)
                     }
                     checks += 1
                 }
