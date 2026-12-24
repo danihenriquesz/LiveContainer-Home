@@ -1,5 +1,9 @@
 // Build with LCHomeLayout.swift. No simulator or test account required.
 import Foundation
+#if os(macOS)
+// The command-line test runner does not link UIKit's CoreGraphics overlay.
+import CoreGraphics
+#endif
 
 let widths: [CGFloat] = [0, 248, 296, 351, 366, 406, 480, 624, 720, 988, 1310]
 let heights: [CGFloat] = [0, 50, 104, 215, 308, 424, 535, 617, 744, 960, 1280]

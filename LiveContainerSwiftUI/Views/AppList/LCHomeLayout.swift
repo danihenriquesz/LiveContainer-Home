@@ -1,6 +1,10 @@
 // LiveContainer Home • 2026-12-17
 // Pure layout and Dock rules. Also compiled by the standalone tests.
 import Foundation
+#if os(macOS)
+// The command-line test runner does not link UIKit's CoreGraphics overlay.
+import CoreGraphics
+#endif
 
 struct LCHomeLayout {
     let columns: Int
