@@ -72,3 +72,71 @@ struct LCHomeScrub {
         return min(max(0, count - 1), max(0, start + (rtl ? -shift : shift)))
     }
 }
+
+// The coordinate system here is pages, increasing with the reading order.
+// A gesture can interrupt the previous animation between two whole pages.
+struct LCHomePan {
+    let start: CGFloat
+    let origin: Int
+    let count: Int
+
+    init(start: CGFloat, count: Int) {
+        self.count = max(count, 1)
+        self.start = start.isFinite ? min(max(start, -0.5), CGFloat(self.count) - 0.5) : 0
+        origin = min(max(Int(self.start.rounded()), 0), self.count - 1)
+    }
+
+    private func clamp(_ value: CGFloat) -> CGFloat {
+        min(CGFloat(min(origin + 1, count - 1)), max(CGFloat(max(0, origin - 1)), value))
+    }
+
+    func position(delta: CGFloat) -> CGFloat {
+        let raw = start + (delta.isFinite ? delta : 0)
+        let edge = clamp(raw)
+        // Rubber band only at a physical end of the library, never reveal an
+        // unloaded page. Re-grabbing the elastic edge must not snap it inward.
+        if raw < 0 || raw > CGFloat(count - 1) {
+            let previous = start - clamp(start)
+            let spill = raw - edge
+            let returning = spill * previous > 0 && abs(spill) < abs(previous)
+            if returning { return raw }
+            let base = spill * previous > 0 ? previous : 0
+            let extra = spill - base
+            return edge + base + 0.46 * extra / (1 + 2.8 * abs(extra))
+        }
+        return edge
+    }
+
+    func destination(position: CGFloat, velocity: CGFloat) -> Int {
+        guard position.isFinite, velocity.isFinite else { return origin }
+        // A short flick still turns a page. An intentional reversal just
+        // before lift can pull it back, even past the geometric midpoint.
+        let projected = position + min(0.5, max(-0.5, velocity * 0.16))
+        return Int(clamp(projected).rounded())
+    }
+}
+
+// One cubic timing curve per release. Its initial slope carries the finger's
+// velocity into the coast, and the final slope is zero. No frame counting.
+struct LCHomeCoast {
+    let duration: TimeInterval
+    let x1: Float
+    let y1: Float
+
+    init(distance: CGFloat, velocity: CGFloat) {
+        let length = min(1.5, max(0.001, abs(distance)))
+        let forward = max(0, distance < 0 ? -velocity : velocity)
+        let natural = 0.145 + 0.235 * sqrt(length)
+        let seconds = forward > 0 ? max(0.13, min(natural, 2.7 * length / forward)) : natural
+        duration = TimeInterval(seconds)
+        let slope = min(16, forward * seconds / length)
+        let x = min(1 / CGFloat(3), 0.94 / max(0.01, slope))
+        x1 = Float(x)
+        y1 = Float(x * slope)
+    }
+
+    static func peak(maximum: Int, active: Bool, lowPower: Bool, hot: Bool) -> Int {
+        guard active, !lowPower, !hot, maximum > 60 else { return 0 }
+        return min(120, maximum)
+    }
+}

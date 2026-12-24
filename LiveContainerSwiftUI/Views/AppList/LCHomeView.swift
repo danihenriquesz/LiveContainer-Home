@@ -233,35 +233,34 @@ struct LCHomeView: View {
                        margin: CGFloat, width: CGFloat, height: CGFloat) -> some View {
         let count = plan.count
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0), count: layout.columns)
-        return LCHomeNativePages(selection: selection, activity: activity, drag: drag,
-                                 plan: plan, width: width, searching: searching, darkInk: darkInk) {
-            ForEach(0..<count, id: \.self) { i in
-                let items = layout.slice(apps.grid, page: i)
-                let tiles = LazyVGrid(columns: columns, alignment: .center, spacing: 0) {
-                    ForEach(items) { app in
-                        tile(app, apps: apps, size: layout.icon, showName: names || searching, pages: count)
-                            .frame(height: layout.rowHeight, alignment: .top)
-                    }
-                    ForEach(plan.commands(on: i), id: \.self) { command in
-                        commandTile(command, size: layout.icon)
-                            .frame(height: layout.rowHeight, alignment: .top)
-                    }
+        let source = LCHomePageSource { i in
+            let items = layout.slice(apps.grid, page: i)
+            let tiles = LazyVGrid(columns: columns, alignment: .center, spacing: 0) {
+                ForEach(items) { app in
+                    tile(app, apps: apps, size: layout.icon, showName: names || searching, pages: count)
+                        .frame(height: layout.rowHeight, alignment: .top)
                 }
-                .padding(.horizontal, margin)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                // Only real apps/folders are drop targets. Dropping on either
-                // command appends the dragged tile ahead of this fixed pair.
-                .background(LCHomeDropArea(drag: drag, zone: .grid, last: items.last?.id))
-                Group {
-                    if height < layout.rowHeight {
-                        ScrollView { tiles }
-                    } else {
-                        tiles
-                    }
+                ForEach(plan.commands(on: i), id: \.self) { command in
+                    commandTile(command, size: layout.icon)
+                        .frame(height: layout.rowHeight, alignment: .top)
                 }
-                .tag(i)
+            }
+            .padding(.horizontal, margin)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // Only real apps/folders are drop targets. Dropping on either
+            // command appends the dragged tile ahead of this fixed pair.
+            .background(LCHomeDropArea(drag: drag, zone: .grid, last: items.last?.id))
+            Group {
+                if height < layout.rowHeight {
+                    ScrollView { tiles }
+                } else {
+                    tiles
+                }
             }
         }
+        return LCHomeNativePages(selection: selection, activity: activity, drag: drag,
+                                 plan: plan, width: width, searching: searching, darkInk: darkInk,
+                                 canPan: height >= layout.rowHeight, source: source)
         .onChange(of: count) { newCount in page = min(page, newCount - 1) }
         .onAppear {
             previousCapacity = layout.capacity
@@ -600,9 +599,10 @@ struct LCHomeShortcutIcon: View {
     }
 }
 
-// The page content is built from the parent's current layout. A selection
-// update only changes the native pager binding and the indicator.
-private struct LCHomeNativePages<Pages: View>: View {
+// The page source is created by the parent only when its content changes.
+// Keep native paging for search, vertically scrolling layouts and assistive
+// navigation. The normal launcher uses a single interruptible layer animation.
+private struct LCHomeNativePages: View {
     @ObservedObject var selection: LCHomeSelection
     let activity: LCHomePageActivity
     let drag: LCHomeDrag
@@ -610,19 +610,32 @@ private struct LCHomeNativePages<Pages: View>: View {
     let width: CGFloat
     let searching: Bool
     let darkInk: Bool
-    @ViewBuilder let pages: Pages
+    let canPan: Bool
+    let source: LCHomePageSource
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         let count = plan.count
-        let page = selection.page
-        TabView(selection: $selection.page) { pages }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .modifier(LCHomeSwipeObserver(activity: activity, drag: drag, page: page,
-                                      count: searching ? 0 : count, width: width))
-        .overlay(alignment: .bottom) {
-            if searching && count > 1 {
-                LCHomePageDots(plan: plan, current: min(page, count - 1), ink: darkInk ? .black : .white)
-                    .allowsHitTesting(false)
+        let page = min(max(selection.page, 0), count - 1)
+        if count > 1 && canPan && !searching && !reduceMotion && !voiceOver {
+            LCHomePageTrack(source: source, selection: selection, activity: activity, drag: drag,
+                            count: count, page: page, rtl: direction == .rightToLeft, active: phase == .active)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            TabView(selection: $selection.page) {
+                ForEach(0..<count, id: \.self) { i in source.make(i).tag(i) }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .modifier(LCHomeSwipeObserver(activity: activity, drag: drag, page: page,
+                                          count: searching ? 0 : count, width: width))
+            .overlay(alignment: .bottom) {
+                if searching && count > 1 {
+                    LCHomePageDots(plan: plan, current: page, ink: darkInk ? .black : .white)
+                        .allowsHitTesting(false)
+                }
             }
         }
     }

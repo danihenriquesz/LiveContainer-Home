@@ -1,5 +1,5 @@
-// The grid still pages with the system TabView. Only this small control
-// observes continuous motion. No icon views need updating between crossings.
+// Page selection changes once on release. Only the small page control
+// observes the preview while a finger moves between pages.
 import SwiftUI
 import UIKit
 

@@ -14,6 +14,8 @@ Em **Personalizar**, toca em qualquer ponto da miniatura de um fundo para o sele
 
 A partir do iOS 18, o LiveContainer pede ao sistema até 120 Hz durante as atualizações das janelas visíveis e ativas em ecrãs compatíveis. O pedido também se aplica à execução direta e às janelas de multitarefa. É suspenso em segundo plano, em modo de baixo consumo ou quando o dispositivo aquece demasiado. Durante um deslize entre páginas, um gesto na barra ou o arrasto de um ícone, a janela do launcher pede a frequência máxima disponível até 120 Hz. O pedido contínuo termina 0,6 segundos após o último sinal de movimento. A mudança de página mantém a lista de apps e o fundo em memória.
 
+Ao largares o dedo na grelha, uma animação do Core Animation desloca as páginas até ao destino e pede diretamente a frequência máxima disponível, até 120 Hz. A velocidade inicial depende do gesto. Um novo deslize pode interromper a animação na posição visível. A pesquisa, as grelhas com deslocação vertical, o VoiceOver e a opção Reduzir movimento mantêm a paginação do sistema.
+
 O iOS decide a frequência efetiva. Uma app que produz 30 ou 60 imagens por segundo pode continuar a fazê-lo. O LiveContainer deixa intactos os ficheiros e os limites de renderização de cada app. Para medir a fluidez, compara a mesma deslocação numa app, em execução direta e em multitarefa, num iPhone ProMotion com o Instruments. O simulador permite verificar o aspeto e os gestos, mas não mede a frequência do painel.
 
 ## Nome e ícone
@@ -68,7 +70,7 @@ O perfil é guardado por instalação da app e aplica-se a todos os seus content
 
 A compilação da Home produz apenas **LiveContainer-Home.ipa**. Faz uma cópia dos dados, usa o mesmo método de assinatura e mantém as extensões para a multitarefa. As versões anteriores continuam na secção **Releases**.
 
-Na branch `feature/home-folders`, usa o workflow **LiveContainer Home** no Codemagic para compilar e verificar o IPA. Os workflows **Launcher tests iOS 18** e **Launcher tests iOS 26** testam o Launcher no simulador e guardam as capturas, sem gerar pacotes de instalação. Os workflows **Home motion iOS 18** e **Home motion iOS 26** limitam os testes à navegação, arrasto, atualização de ecrã, vidro e fundos. A configuração do GitHub Actions fica disponível para execução manual.
+Na branch `feature/home-folders`, usa o workflow **LiveContainer Home** no Codemagic para compilar e verificar o IPA. Os workflows **Launcher tests iOS 18** e **Launcher tests iOS 26** testam o Launcher no simulador e guardam as capturas, sem gerar pacotes de instalação. Os workflows **Home motion iOS 18** e **Home motion iOS 26** limitam os testes à navegação, arrasto, atualização de ecrã, vidro e fundos. O workflow **Home swipe release iOS 18** verifica a transição após largar o dedo e as interações adjacentes. A configuração do GitHub Actions fica disponível para execução manual.
 
 Para compilar numa cópia Git limpa em macOS com Xcode 26.3 ou posterior, inicializa os submódulos e executa `bash HomeBuild/build.sh`. Os testes de lógica também correm em Linux com Swift e Python 3 através de `bash HomeTests/run.sh`. A [lista de testes em dispositivo](HomeTests/DEVICE.md) identifica o que ainda exige verificação em iPhone ou iPad.
 

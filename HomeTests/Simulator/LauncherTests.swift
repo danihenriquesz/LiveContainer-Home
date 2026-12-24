@@ -247,12 +247,12 @@ final class LauncherTests: XCTestCase {
 
     func testPhotoPageRoundTrip() {
         start(["-glass", "-footer", "-optics", "-probe"])
-        func counters() -> (reads: Int, moves: Int) {
+        func counters() -> (reads: Int, moves: Int, coasts: Int) {
             let probe = app.descendants(matching: .any).matching(identifier: "motion.probe").firstMatch
             XCTAssertTrue(probe.waitForExistence(timeout: 6))
             let values = (probe.value as? String ?? "").split(separator: "/").compactMap { Int($0) }
-            XCTAssertEqual(values.count, 2)
-            return values.count == 2 ? (values[0], values[1]) : (-1, -1)
+            XCTAssertEqual(values.count, 3)
+            return values.count == 3 ? (values[0], values[1], values[2]) : (-1, -1, -1)
         }
         // Wait for the injected wallpaper to finish loading before counting.
         Thread.sleep(forTimeInterval: 1.0)
@@ -270,6 +270,32 @@ final class LauncherTests: XCTestCase {
         let after = counters()
         XCTAssertEqual(before.reads, after.reads, "A page change rebuilt the full app list")
         XCTAssertGreaterThanOrEqual(after.moves - before.moves, 4)
+        XCTAssertGreaterThanOrEqual(after.coasts - before.coasts, 4, "Missing release animation on the live grid")
+    }
+
+    func testFlickAndReturn() {
+        start(["-footer", "-probe"])
+        let y = (folder.frame.maxY + 22) / app.frame.height
+        func point(_ x: CGFloat) -> XCUICoordinate {
+            app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+        }
+        let start = tile(2).frame
+        // Release while still on the same side of halfway.
+        point(0.82).press(forDuration: 0.04, thenDragTo: point(0.61), withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertEqual(control("search").value as? String, "1 / 2")
+        XCTAssertEqual(tile(2).frame.midX, start.midX, accuracy: 1)
+        // Leave over a quarter of the page to travel after lift.
+        point(0.84).press(forDuration: 0.04, thenDragTo: point(0.19), withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(control("add").waitForExistence(timeout: 5))
+        XCTAssertEqual(control("search").value as? String, "2 / 2")
+        XCTAssertTrue(app.frame.contains(control("add").frame))
+        point(0.16).press(forDuration: 0.04, thenDragTo: point(0.81), withVelocity: .fast, thenHoldForDuration: 0)
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        XCTAssertEqual(control("search").value as? String, "1 / 2")
+        XCTAssertEqual(tile(2).frame.midX, start.midX, accuracy: 1)
+        let probe = app.descendants(matching: .any).matching(identifier: "motion.probe").firstMatch
+        let counts = (probe.value as? String ?? "").split(separator: "/").compactMap { Int($0) }
+        XCTAssertGreaterThanOrEqual(counts.last ?? 0, 3)
     }
 
     func testFramePreferencesInTwoWindows() {

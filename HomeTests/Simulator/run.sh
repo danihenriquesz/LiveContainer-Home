@@ -7,7 +7,7 @@ output="$PWD/SimulatorChecks"
 mkdir -p "$output"
 src=LiveContainerSwiftUI/Views/AppList
 cp "$src"/LCHomeLens.metal LiveContainer/LCFramePacing.{h,m} HomeTests/Simulator/FrameCheck.{h,m} "$work"
-cp "$src"/LCHome{Layout,PageMotion,PageControl,Surface,Lens,View,Wallpaper,FolderView,Drag,Appearance,AppearanceStore,HostAppearance}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
+cp "$src"/LCHome{Layout,PageMotion,PageControl,PageTrack,Surface,Lens,View,Wallpaper,FolderView,Drag,Appearance,AppearanceStore,HostAppearance}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
 (
   cd "$work"
   xcrun --sdk iphonesimulator swiftc -typecheck -swift-version 5 \
@@ -63,9 +63,15 @@ xcrun simctl terminate "$phone" "$bundle" || true
 
 # A focused run is useful when changing the paging or compositing path.
 # Default runs still exercise the entire launcher test suite.
-if [[ "${HOME_TEST_SCOPE:-}" == motion ]]; then
-    for test in BarScrubbing FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe \
-                GlassTransmission PhotoPageRoundTrip PresetAfterPhoto DropOnLastCommand; do
+case "${HOME_TEST_SCOPE:-}" in
+    coast) tests=(FlickAndReturn FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe
+                  PhotoPageRoundTrip DropOnLastCommand StationaryMenu) ;;
+    motion) tests=(BarScrubbing FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe
+                   GlassTransmission PhotoPageRoundTrip PresetAfterPhoto DropOnLastCommand FlickAndReturn) ;;
+    *) tests=() ;;
+esac
+if [[ "${HOME_TEST_SCOPE:-}" == motion || "${HOME_TEST_SCOPE:-}" == coast ]]; then
+    for test in "${tests[@]}"; do
         args+=("-only-testing:LauncherTests/LauncherTests/test$test")
     done
 fi

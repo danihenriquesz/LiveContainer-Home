@@ -77,6 +77,11 @@ home_view = (views / "AppList/LCHomeView.swift").read_text()
 assert "TabView(selection: $selection.page)" in home_view and ".tabViewStyle(.page(" in home_view
 for removed in ("LCHomePager", "LCNavigationRefresh", "UIUpdateLink", "CADisplayLink", "preferredFrameRateRange"):
     assert removed not in tabs + home_view, removed
+track = (views / "AppList/LCHomePageTrack.swift").read_text()
+assert "LCHomePageTrack(source:" in home_view and "source.make(i).tag(i)" in home_view
+assert "strip.layer.presentation()" in track and "move.preferredFrameRateRange" in track
+assert "strip.layer.add(move" in track and "LCHomePageCoast" in track
+assert "CADisplayLink" not in track and "Timer." not in track
 pacing = Path("LiveContainer/LCFramePacing.m").read_text()
 assert "requiresContinuousUpdates = NO" in pacing and "preferredFrameRateRange" in pacing
 assert "CADisplayLink" not in pacing and "requiresContinuousUpdates = YES" in pacing
@@ -85,7 +90,7 @@ assert "LCHomeInteractiveMotion" in pacing and "LCHomeInteractiveMotion" in (vie
 assert "LCObserveFramePacing();" in Path("LiveContainer/LCBootstrap.m").read_text()
 for host in ("LiveContainer", "LiveProcess"):
     assert plistlib.loads(Path(host, "Info.plist").read_bytes())["CADisableMinimumFrameDurationOnPhone"] is True
-print("OK: native paging, bounded motion requests and ProMotion keys in both hosts")
+print("OK: interruptible page animation, native fallback, bounded motion requests and ProMotion keys in both hosts")
 
 
 def fixture(store, missing=None, home=True):

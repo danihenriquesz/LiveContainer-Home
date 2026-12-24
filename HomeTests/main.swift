@@ -150,6 +150,62 @@ for w: CGFloat in [320, 375, 390, 393, 402, 414, 428, 430, 440] {
 }
 print("OK: bar gestures, thresholds, RTL, edge resistance, both Dock styles and grid capacity")
 
+// Test the hand-off between tracking and Core Animation in page units.
+// Vary density and direction without a display or a fixed timer step.
+private func checkCoasting() {
+    let edge = LCHomePan(start: 0, count: 2)
+    precondition(edge.destination(position: 0.21, velocity: 0) == 0)
+    precondition(edge.destination(position: 0.21, velocity: 2.4) == 1)
+    precondition(edge.destination(position: 0.69, velocity: -2.4) == 0)
+    precondition(edge.destination(position: 0.69, velocity: 0) == 1)
+    let elastic = edge.position(delta: -0.5)
+    precondition(elastic < 0 && elastic > -0.2)
+    precondition(LCHomePan(start: elastic, count: 2).position(delta: 0) == elastic)
+    // Interrupt a rightward and leftward coast mid-frame. No snap to a
+    // previously committed target, even on the first frame of a new pan.
+    for start: CGFloat in [0.28, 0.74, 1.58, 2.2, 2.98] {
+        let interrupt = LCHomePan(start: start, count: 4)
+        precondition(interrupt.position(delta: 0) == start)
+        precondition(interrupt.destination(position: start, velocity: -5) == Int(start.rounded(.down)))
+        precondition(interrupt.destination(position: start, velocity: 5) == Int(start.rounded(.up)))
+    }
+    var checks = 0
+    for count in [1, 2, 4, 17] {
+        for page in 0..<count {
+            let pan = LCHomePan(start: CGFloat(page), count: count)
+            for x in -18...18 {
+                let position = pan.position(delta: CGFloat(x) / 16)
+                for speed: CGFloat in [-10, -3, -1.5, 0, 0.8, 2.4, 8] {
+                    let end = pan.destination(position: position, velocity: speed)
+                    precondition((0..<count).contains(end) && abs(end - page) <= 1)
+                    let distance = CGFloat(end) - position
+                    let curve = LCHomeCoast(distance: distance, velocity: speed)
+                    precondition((0.13...0.44).contains(curve.duration))
+                    precondition(curve.x1 > 0 && curve.x1 < 0.34 && (0...1).contains(curve.y1))
+                    if abs(distance) >= 0.01 && speed * distance > 0 {
+                        let slope = Double(curve.y1 / curve.x1)
+                        precondition(abs(slope - min(16, Double(speed / distance) * curve.duration)) < 0.0001)
+                    }
+                    checks += 1
+                }
+            }
+        }
+    }
+    for maximum in [60, 80, 90, 120, 144] {
+        for active in [true, false] {
+            for low in [true, false] {
+                for hot in [true, false] {
+                    let peak = LCHomeCoast.peak(maximum: maximum, active: active, lowPower: low, hot: hot)
+                    precondition(peak == (active && !low && !hot && maximum > 60 ? min(maximum, 120) : 0))
+                }
+            }
+        }
+    }
+    print("OK: \(checks) release curves, reversals, interruptions and refresh policy")
+}
+checkCoasting()
+
+
 struct Sample {
     let path: String
     let name: String

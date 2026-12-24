@@ -88,7 +88,8 @@ def verify_appearance(path):
         assert shader.startswith(b"MTLB") and b"lcHomeLens" in shader
         print("OK: compiled Home refraction shader in the launcher framework")
         binary = ipa.read(ui + "LiveContainerSwiftUI")
-        for marker in (b"LCHomeInteractiveMotion", b"LCHomeLauncherStyle", b"LCHomeAppearance.v1", b"shortcuts://create-shortcut", b"setAlternateIconName:completionHandler:"):
+        for marker in (b"LCHomePageCoast", b"setPreferredFrameRateRange:", b"LCHomeInteractiveMotion",
+                       b"LCHomeLauncherStyle", b"LCHomeAppearance.v1", b"shortcuts://create-shortcut", b"setAlternateIconName:completionHandler:"):
             assert marker in binary, marker
         strings = plistlib.loads(ipa.read(ui + "pt-PT.lproj/HomeAppearance.strings"))
         assert strings["edit"] == "Nome e ícone" and strings["save"] == "Guardar"

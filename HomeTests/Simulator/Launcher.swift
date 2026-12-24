@@ -107,11 +107,27 @@ struct LCAppBanner: UIViewRepresentable {
 private struct MotionProbe: UIViewRepresentable {
     final class Counter: UILabel {
         private var moves = 0
+        private var coasts = 0
+        private static func hasCoast(_ root: CALayer) -> Bool {
+            if let move = root.animation(forKey: "LCHomePageCoast") as? CABasicAnimation,
+               move.keyPath == "transform.translation.x", move.duration > 0,
+               let a = move.fromValue as? NSNumber, let b = move.toValue as? NSNumber,
+               abs(a.doubleValue - b.doubleValue) > 1 { return true }
+            for child in root.sublayers ?? [] where hasCoast(child) { return true }
+            return false
+        }
         @objc func moved(_ note: Notification) {
-            if let sender = note.object as? UIWindow, sender === window { moves += 1 }
+            guard let sender = note.object as? UIWindow, sender === window else { return }
+            moves += 1
+            // The final notification is posted in the same event that installs
+            // the animation. Inspect the live grid after the event returns.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let layer = self.window?.layer else { return }
+                if Self.hasCoast(layer) { self.coasts += 1 }
+            }
         }
         override var accessibilityValue: String? {
-            get { "\(LCAppSortManager.reads)/\(moves)" }
+            get { "\(LCAppSortManager.reads)/\(moves)/\(coasts)" }
             set { }
         }
     }
@@ -261,6 +277,15 @@ struct LauncherFixture: App {
                         sample.isHidden = false
                     }
                     try? await Task.sleep(nanoseconds: 900_000_000)
+                    let curve = LCHomeCoast(distance: 0.7, velocity: 2.1)
+                    for hz in [80, 120] {
+                        let move = LCHomeTrackController.animation(curve: curve, from: -120, to: -400, peak: hz)
+                        let range = move.preferredFrameRateRange
+                        guard range.maximum == Float(hz), range.minimum == Float(hz), range.preferred == Float(hz) else {
+                            linkResult = "Wrong animation rate"
+                            return
+                        }
+                    }
                     linkResult = LCCheckFrameLinks(a, b)
                     return
                 }
