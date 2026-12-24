@@ -96,18 +96,27 @@ struct LCAppBanner: UIViewRepresentable {
         if CommandLine.arguments.contains("-windowZoom") && appModel.index == 2 {
             icon.addAction(UIAction { [weak icon] _ in
                 guard let icon, let window = icon.window else { return }
+                // Mirror the production windowHostingView. Keep this sibling
+                // outside the SwiftUI hosting controller's managed views.
+                let stage = UIView(frame: window.bounds)
+                stage.accessibilityViewIsModal = true
+                window.addSubview(stage)
                 let host = UIButton(type: .system)
-                host.frame = window.bounds.insetBy(dx: 48, dy: 172)
+                host.frame = stage.bounds.insetBy(dx: 48, dy: 172)
                 host.backgroundColor = .secondarySystemBackground
                 host.setTitle("Window", for: .normal)
                 host.layer.cornerRadius = 12
+                host.accessibilityIdentifier = "home.zoomMissingSource"
+                stage.addSubview(host)
+                guard LCHomeLaunch.open(host, from: icon) else { return }
+                host.accessibilityIdentifier = "home.zoomMissingAnimation"
+                guard let group = host.layer.animation(forKey: "home.window.zoom") as? CAAnimationGroup,
+                      group.animations?.contains(where: { ($0 as? CABasicAnimation)?.keyPath == "transform" }) == true
+                        || UIAccessibility.isReduceMotionEnabled else { return }
                 host.accessibilityIdentifier = "home.zoomHost"
-                window.addSubview(host)
-                guard LCHomeLaunch.open(host, from: icon) else { host.removeFromSuperview(); return }
-                guard host.layer.animation(forKey: "home.window.zoom") != nil else { host.removeFromSuperview(); return }
-                host.addAction(UIAction { [weak host] _ in
+                host.addAction(UIAction { [weak host, weak stage] _ in
                     guard let host else { return }
-                    _ = LCHomeLaunch.close(host) { host.removeFromSuperview() }
+                    _ = LCHomeLaunch.close(host) { stage?.removeFromSuperview() }
                 }, for: .touchUpInside)
             }, for: .touchUpInside)
         }

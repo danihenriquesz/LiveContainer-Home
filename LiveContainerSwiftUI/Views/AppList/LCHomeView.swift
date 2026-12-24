@@ -287,6 +287,7 @@ struct LCHomeView: View {
         // negative inset leaves all resting centers and page breaks intact.
         let top: CGFloat = 14
         let row = layout.rowHeight
+        let covered = searching || openFolder != nil
         let source = LCHomePageSource { i in
             let items = layout.slice(apps.grid, page: i)
             let commands = plan.commands(on: i)
@@ -318,10 +319,14 @@ struct LCHomeView: View {
                     tiles
                 }
             }
+            // Both the native strip and the single-page TabView host their
+            // own accessibility trees. Hide the contents inside each host.
+            .accessibilityHidden(covered)
+            .allowsHitTesting(!covered)
         }
         return LCHomeNativePages(selection: selection, activity: activity, drag: drag,
                                  plan: plan, width: width,
-                                 canPan: height >= layout.rowHeight, source: source)
+                                 canPan: height >= layout.rowHeight, covered: covered, source: source)
         .padding(.top, -top)
         .onChange(of: count) { newCount in page = min(page, newCount - 1) }
         .onAppear {
@@ -722,7 +727,10 @@ private struct LCHomeSearchPanel<Tile: View>: View {
                     .frame(maxWidth: .infinity)
                     .background(Color.clear)
                 }
+                // Limit the dismissal target to the unused results area.
+                // The material extends under the keyboard and action row.
                 .background(Color.clear.contentShape(Rectangle()).onTapGesture(perform: cancel))
+                .contentShape(Rectangle())
                 .id(term)
                 searchField
                     .frame(width: width)
@@ -742,10 +750,11 @@ private struct LCHomeSearchPanel<Tile: View>: View {
                 }
             }
             .ignoresSafeArea()
-            .onTapGesture(perform: cancel)
+            .allowsHitTesting(false)
         }
         .foregroundColor(.white)
         .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, cancel)
         .onAppear { appeared = true; focus = true }
@@ -768,10 +777,13 @@ private struct LCHomeSearchPanel<Tile: View>: View {
                     .submitLabel(.search)
                     .onSubmit { focus = false }
                 if !query.isEmpty {
-                    Button { query = ""; focus = true } label: { Image(systemName: "xmark.circle.fill") }
-                        .frame(width: 32, height: 44)
-                        .accessibilityLabel("lc.home.clear".loc)
-                        .accessibilityIdentifier("home.clearSearch")
+                    Button { query = ""; focus = true } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .frame(width: 40, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("lc.home.clear".loc)
+                    .accessibilityIdentifier("home.clearSearch")
                 }
             }
             .padding(.horizontal, 12)
@@ -824,6 +836,7 @@ private struct LCHomeNativePages: View {
     let plan: LCHomePages
     let width: CGFloat
     let canPan: Bool
+    let covered: Bool
     let source: LCHomePageSource
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -835,7 +848,7 @@ private struct LCHomeNativePages: View {
         let page = min(max(selection.page, 0), count - 1)
         if count > 1 && canPan && !reduceMotion && !voiceOver {
             LCHomePageTrack(source: source, selection: selection, activity: activity, drag: drag,
-                            count: count, page: page, rtl: direction == .rightToLeft, active: phase == .active)
+                            count: count, page: page, rtl: direction == .rightToLeft, active: phase == .active && !covered)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             TabView(selection: $selection.page) {

@@ -79,6 +79,7 @@ final class LCHomeTrackController: UIViewController, UIGestureRecognizerDelegate
         let changed = input?.source !== next.source
         let destination = min(max(0, next.page), next.count - 1)
         input = next
+        strip.accessibilityElementsHidden = !next.active
         if changed {
             for (i, host) in hosts where i < next.count {
                 host.rootView = next.source.make(i)
@@ -148,7 +149,7 @@ final class LCHomeTrackController: UIViewController, UIGestureRecognizerDelegate
             }
             let frame = CGRect(x: -offset(CGFloat(i)), y: 0, width: size.width, height: size.height)
             if host.view.frame != frame { host.view.frame = frame }
-            host.view.accessibilityElementsHidden = i != selected
+            host.view.accessibilityElementsHidden = !input.active || i != selected
         }
     }
 

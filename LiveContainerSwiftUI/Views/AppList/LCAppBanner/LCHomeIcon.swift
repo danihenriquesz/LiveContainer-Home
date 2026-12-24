@@ -161,7 +161,7 @@ final class LCHomeLaunch: NSObject {
     private static let animationKey = "home.window.zoom"
 
     private static func source(_ icon: UIView?, in parent: UIView) -> CGRect? {
-        guard let icon = icon as? LCHomeIcon, let window = parent.window,
+        guard let icon = icon as? LCHomeIcon, let window = (parent as? UIWindow) ?? parent.window,
               icon.window === window, !icon.bounds.isEmpty, !icon.isHidden,
               icon.site?.owner.isDragging != true else { return nil }
         let frame = icon.convert(icon.bounds, to: parent)

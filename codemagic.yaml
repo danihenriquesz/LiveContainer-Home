@@ -57,6 +57,28 @@ workflows:
     artifacts:
       - SimulatorChecks-iOS18.zip
 
+  launcher-overlays-26:
+    name: Home search and windows iOS 26
+    instance_type: mac_mini_m2
+    max_build_duration: 12
+    environment:
+      xcode: "26.3"
+      vars:
+        HOME_TEST_SCOPE: "overlays"
+        HOME_TEST_IOS: "26"
+    scripts:
+      - name: Run iOS 26 launcher tests
+        script: |
+          set -e
+          status=0
+          bash HomeTests/Simulator/run.sh || status=$?
+          if [ -d SimulatorChecks ]; then
+            (cd SimulatorChecks && zip -qr "../SimulatorChecks-iOS26.zip" .)
+          fi
+          exit "$status"
+    artifacts:
+      - SimulatorChecks-iOS26.zip
+
   launcher-motion-26:
     name: Home motion iOS 26
     instance_type: mac_mini_m2
