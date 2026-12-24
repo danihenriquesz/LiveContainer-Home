@@ -217,8 +217,10 @@ final class LCHomeTrackController: UIViewController, UIGestureRecognizerDelegate
             let speed = sender.state == .ended ? units(sender.velocity(in: view).x) : 0
             let target = sender.state == .ended ? pan.destination(position: current, velocity: speed) : pan.origin
             selected = target
-            motion.moved(in: view.window, ending: true)
             settle(from: current, velocity: speed)
+            // Report the release in this same event, once the strip owns
+            // its animation, before selection can trigger SwiftUI updates.
+            motion.moved(in: view.window, ending: true)
             input.selection.page = target
             input.activity.finishSwipe()
         default: break

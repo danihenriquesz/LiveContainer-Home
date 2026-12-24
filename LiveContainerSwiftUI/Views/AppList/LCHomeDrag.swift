@@ -29,7 +29,8 @@ final class LCHomeMotion {
         let now = CACurrentMediaTime()
         guard ending || now >= nextSignal else { return }
         nextSignal = now + 0.12
-        NotificationCenter.default.post(name: Notification.Name("LCHomeInteractiveMotion"), object: window)
+        NotificationCenter.default.post(name: Notification.Name("LCHomeInteractiveMotion"), object: window,
+                                        userInfo: ending ? ["ending": true] : nil)
     }
 }
 

@@ -134,12 +134,11 @@ private struct MotionProbe: UIViewRepresentable {
         @objc func moved(_ note: Notification) {
             guard let sender = note.object as? UIWindow, sender === window else { return }
             moves += 1
-            // The final notification is posted in the same event that installs
-            // the animation. Inspect the live grid after the event returns.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, let layer = self.window?.layer else { return }
-                if Self.hasCoast(layer) { self.coasts += 1 }
-            }
+            // Check the actual layer synchronously, once per release. On a
+            // busy simulator an async callback can outlive a short animation,
+            // or callbacks from several earlier pan updates can count it twice.
+            guard note.userInfo?["ending"] as? Bool == true else { return }
+            if Self.hasCoast(sender.layer) { coasts += 1 }
         }
         override var accessibilityValue: String? {
             get {
