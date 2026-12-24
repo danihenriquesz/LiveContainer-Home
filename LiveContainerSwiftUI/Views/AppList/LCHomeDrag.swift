@@ -286,6 +286,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         var sourcePage = 0
         var exitWork: DispatchWorkItem?
         var foldWork: DispatchWorkItem?
+        private var emphasis: UIVisualEffectView?
 
         init(site: LCHomeDragSite, control: LCHomeDragControl, window: UIWindow, start: CGPoint) {
             self.site = site
@@ -311,10 +312,36 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             lifted.layer.shadowOffset = CGSize(width: 0, height: 5)
             lifted.layer.shadowRadius = 9
             window.addSubview(lifted)
+            // A stationary hold lifts the artwork out of the page. As soon as
+            // movement commits to a drag, restore the grid as the drop target.
+            if !site.owner.editing && !UIAccessibility.isReduceTransparencyEnabled &&
+                !UIAccessibility.isReduceMotionEnabled {
+                let backdrop = UIVisualEffectView(effect: nil)
+                backdrop.frame = window.bounds
+                backdrop.isUserInteractionEnabled = false
+                backdrop.accessibilityElementsHidden = true
+                window.insertSubview(backdrop, belowSubview: lifted)
+                emphasis = backdrop
+                UIView.animate(withDuration: 0.16, delay: 0, options: .allowUserInteraction) {
+                    backdrop.effect = UIBlurEffect(style: .systemUltraThinMaterial)
+                }
+            }
             if !UIAccessibility.isReduceMotionEnabled {
                 UIView.animate(withDuration: 0.14, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) {
                     self.lifted.transform = CGAffineTransform(scaleX: 1.11, y: 1.11)
                 }
+            }
+        }
+
+        func removeEmphasis(immediate: Bool = false) {
+            guard let backdrop = emphasis else { return }
+            emphasis = nil
+            if immediate {
+                backdrop.removeFromSuperview()
+            } else {
+                UIView.animate(withDuration: 0.115, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                    backdrop.effect = nil
+                } completion: { _ in backdrop.removeFromSuperview() }
             }
         }
 
@@ -399,6 +426,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         }
 
         func finish(accepted: Bool, immediately: Bool = false, onLanding: (() -> Void)? = nil) {
+            removeEmphasis(immediate: immediately)
             let view = lifted
             guard !immediately, !UIAccessibility.isReduceMotionEnabled else {
                 onLanding?()
@@ -523,6 +551,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             let dy = point.y - token.start.y
             if !token.moving && dx * dx + dy * dy >= (editing ? 25 : 81) {
                 token.moving = true
+                token.removeEmphasis()
                 flow.lifted = token.site.id
                 setEditing(true)
             }

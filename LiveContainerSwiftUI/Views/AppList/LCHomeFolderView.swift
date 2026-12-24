@@ -258,7 +258,7 @@ private final class LCHomeCardController: UIViewController {
         }
         change.timingFunction = closing
             ? CAMediaTimingFunction(controlPoints: 0.22, 0.08, 0.32, 1)
-            : CAMediaTimingFunction(controlPoints: 0.20, 0.25, 0.39, 1)
+            : CAMediaTimingFunction(controlPoints: 0.19, 0.46, 0.34, 1)
         change.duration = duration
         LCHomeMotion.pace(change, in: window)
         CATransaction.begin()
@@ -309,8 +309,8 @@ struct LCHomeFolderPanel<Tile: View>: View {
                     .frame(width: metrics.width * 0.956, height: metrics.titleHeight)
                     .offset(y: metrics.titleY - metrics.titleHeight / 2)
                     .opacity(showing ? 1 : 0)
-                    .animation(.easeOut(duration: reduceMotion ? 0.12 : (showing ? 0.145 : 0.14))
-                        .delay(showing && !reduceMotion ? 0.17 : 0), value: showing)
+                    .animation(.linear(duration: reduceMotion ? 0.12 : (showing ? 0.195 : 0.135))
+                        .delay(showing && !reduceMotion ? 0.175 : 0), value: showing)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .allowsHitTesting(!session.closing)
@@ -491,15 +491,15 @@ private struct LCHomeNameField: UIViewRepresentable {
         var update: ((String) -> Void)?
         var finish: (() -> Void)?
         var selectOnEntry = false
-        private var focused = false
+        private var didRequestKeyboard = false
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            guard window != nil, !focused else { return }
+            guard window != nil, !didRequestKeyboard else { return }
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.window != nil, self.delegate != nil, !self.focused else { return }
-                self.focused = self.becomeFirstResponder()
-                if self.focused && self.selectOnEntry { self.selectAll(nil) }
+                guard let self, self.window != nil, self.delegate != nil, !self.didRequestKeyboard else { return }
+                self.didRequestKeyboard = self.becomeFirstResponder()
+                if self.didRequestKeyboard && self.selectOnEntry { self.selectAll(nil) }
             }
         }
 

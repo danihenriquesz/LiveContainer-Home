@@ -4,7 +4,9 @@ Uma versão independente do [LiveContainer](https://github.com/LiveContainer/Liv
 
 ## Barra de pesquisa e estilos
 
-Toca em **Pesquisar** para iniciar uma pesquisa. Ao deslizar entre páginas, a lupa e o texto dão lugar aos pontos. A página atual fica realçada. Após uma pausa, a pesquisa volta a aparecer. Também podes arrastar a barra para a direita ou para a esquerda para percorrer várias páginas com um só gesto. Ao soltar, ficas na página escolhida. Com uma única página, a pesquisa continua disponível.
+Toca em **Pesquisar** ou desliza para baixo sobre a grelha. As sugestões dão prioridade às apps usadas recentemente. Toca em **Mostrar mais** para ver as restantes. A pesquisa é local e ao fechar voltas à mesma página, mesmo que o teclado tenha mudado de tamanho.
+
+Ao deslizar entre páginas, a lupa e o texto dão lugar aos pontos. A página atual fica realçada. Após uma pausa, a pesquisa volta a aparecer. Também podes arrastar a barra para a direita ou para a esquerda para percorrer várias páginas com um só gesto. Ao soltar, ficas na página escolhida. Com uma única página, a pesquisa continua disponível.
 
 Em **Personalizar → Estilo do ecrã principal**, escolhe **iOS 18** (predefinido) ou **iOS 26/27**. A pré-visualização acompanha o estilo e o fundo escolhidos. No estilo 26/27, a Dock e a barra usam o fundo escolhido para simular vidro. A partir do iOS 17, uma passagem Metal curva os detalhes da fotografia junto aos bordos e mantém o centro nítido. A barra e a Dock não voltam a desfocar a imagem já processada. As pastas usam Liquid Glass nos sistemas compatíveis. Em iOS 15 e 16 o efeito é mais simples. A barra respeita Reduzir movimento e Reduzir transparência. Com VoiceOver, usa os gestos de ajuste para mudar de página e o duplo toque para pesquisar.
 
@@ -43,7 +45,7 @@ Na grelha, **−** pede confirmação para desinstalar uma app local ou para des
 3. Mantém o dedo sobre o ícone e levanta-o sem arrastar para abrir o menu de contentores, multitarefa, definições e remoção.
 4. Para criar uma pasta, mantém premida uma app e arrasta-a até ao centro de outra. Larga quando o ícone de destino aumentar de tamanho. Larga no centro de uma pasta para adicionar a app.
 5. Para mover uma app ou uma pasta inteira, arrasta-a para a margem de outro ícone. Os outros ícones afastam-se para abrir espaço enquanto arrastas. A ordem é guardada quando largas o dedo. Uma pasta também pode ocupar o lugar de outro ícone. Mantém o dedo junto à margem do ecrã para mudar de página.
-6. Toca na pasta para a abrir. Desliza entre as páginas e toca no fundo desfocado para sair. Toca no nome para editar e confirma no teclado. O **×** limpa o texto. Um nome vazio mantém o título anterior.
+6. Toca na pasta para a abrir. Mantém o dedo no título durante cerca de meio segundo para mudar o nome. Se os ícones já estiverem a oscilar, basta um toque. O **×** limpa o texto. Confirma no teclado ou toca no fundo desfocado para terminar a edição do nome. Um nome vazio mantém o título anterior. Toca no fundo com o teclado fechado para sair da pasta.
 7. Arrasta uma app para fora da pasta e espera um instante sem levantar o dedo para escolher o destino. Também podes escolher **Retirar da pasta** no menu da app ou tocar em **−** no modo de edição. A pasta desaparece quando só fica uma app. Os contentores e os dados ficam onde estavam.
 8. Mantém uma pasta premida sem arrastar para a renomear, fixar na Dock ou desagrupar. Em **… → Personalizar**, escolhe um fundo, ajusta a luminosidade ou muda o tamanho dos ícones. Alterar a ordenação em **… → Organizar apps** substitui a ordem manual da grelha.
 
@@ -52,6 +54,8 @@ A Dock aceita até quatro ícones de apps ou pastas e mantém os nomes acessíve
 O modo completo mantém os separadores e as opções avançadas. Em iOS 15, a barra de separadores também fica visível no ecrã inicial. A multitarefa requer iOS ou iPadOS 16 ou posterior e as extensões da app. Se a multitarefa estiver definida como modo de abertura padrão, o menu de pressão longa mostra a opção de abertura normal.
 
 ## Retomar apps
+
+Quando abres uma janela virtual a partir de um ícone, a janela cresce a partir desse ponto. Ao fechar, regressa ao ícone se ele continuar visível. No arranque normal, o Launcher dá resposta visual ao toque enquanto prepara a app. O iOS controla a passagem para o novo processo, incluindo os pedidos de autenticação. A duração dessa passagem pode variar.
 
 Na Home 1.2.0, quando o iOS volta a ligar uma janela, o Launcher recupera a sessão que ainda está em execução. A desvinculação temporária de uma janela já não pede o fecho da app. No modo normal, a app ocupa o próprio processo do LiveContainer. O iOS pode terminar processos em segundo plano por falta de memória. Nesses casos, o conteúdo recuperável depende da app. A atualização não ativa o reinício automático nem altera a opção que já escolheste.
 
