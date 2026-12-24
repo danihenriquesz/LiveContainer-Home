@@ -161,7 +161,11 @@ private struct LCHomeFolderZoom<Card: View>: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: LCHomeCardController, context: Context) {
-        controller.update(AnyView(card), source: source, closing: closing, reduced: reduced, finished: finished)
+        // The title and its keyboard live in the parent. Anchor the fixed
+        // grid to the top even on systems without safeAreaRegions.
+        let content = card.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .ignoresSafeArea(.keyboard)
+        controller.update(AnyView(content), source: source, closing: closing, reduced: reduced, finished: finished)
     }
 }
 
@@ -177,6 +181,10 @@ private final class LCHomeCardController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        // The parent has already accounted for the window's safe area.
+        // A second keyboard inset would recenter the icons by half the
+        // overlap between this card and the keyboard while renaming.
+        if #available(iOS 16.4, *) { host.safeAreaRegions = [] }
         addChild(host)
         host.view.backgroundColor = .clear
         host.view.isHidden = true

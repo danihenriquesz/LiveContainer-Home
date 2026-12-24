@@ -526,6 +526,8 @@ final class LauncherTests: XCTestCase {
         input.typeText("\n")
         XCTAssertTrue(title.waitForExistence(timeout: 4))
         XCTAssertTrue(title.label.contains("Pro"))
+        XCTAssertEqual(title.frame.midY, titleY, accuracy: 3)
+        XCTAssertEqual(tile(0).frame.minY, initial.minY, accuracy: 2)
         offPanel()
         XCTAssertTrue(folder.waitForExistence(timeout: 4))
         XCTAssertEqual(tile(2).frame.minX, original.minX, accuracy: 2)
