@@ -209,6 +209,69 @@ final class LauncherTests: XCTestCase {
         picture("GlassFolder")
     }
 
+    func testPresetAfterPhoto() {
+        start(["-glass", "-footer", "-light"])
+        func wallpaper(_ theme: String) -> XCUIElement { control("wallpaper." + theme) }
+        func choose(_ theme: String, previous: String) {
+            let item = wallpaper(theme)
+            XCTAssertTrue(item.waitForExistence(timeout: 6))
+            // A physical tap away from the checkmark must work. VoiceOver
+            // activation alone would miss a non-hittable Canvas regression.
+            let frame = item.frame
+            XCTAssertGreaterThan(frame.width, 30)
+            let tap = app.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.minX + frame.width * 0.32, dy: frame.midY + 6))
+            tap.tap()
+            XCTAssertTrue(item.isSelected, theme)
+            XCTAssertFalse(wallpaper(previous).isSelected, previous)
+        }
+        control("style").tap()
+        XCTAssertTrue(wallpaper("photo").waitForExistence(timeout: 6))
+        XCTAssertTrue(wallpaper("photo").isSelected)
+        choose("tide", previous: "photo")
+        choose("dusk", previous: "tide")
+        choose("forest", previous: "dusk")
+        choose("midnight", previous: "forest")
+        picture("WallpaperChoice")
+        control("styleDone").tap()
+        app.terminate()
+        start(["-footer", "-restore"])
+        picture("WallpaperMidnight")
+        control("style").tap()
+        XCTAssertTrue(wallpaper("midnight").waitForExistence(timeout: 6))
+        XCTAssertTrue(wallpaper("midnight").isSelected)
+        choose("photo", previous: "midnight")
+        control("styleDone").tap()
+        picture("WallpaperRestored")
+    }
+
+    func testPhotoPageRoundTrip() {
+        start(["-glass", "-footer", "-optics", "-probe"])
+        func counters() -> (reads: Int, moves: Int) {
+            let probe = app.descendants(matching: .any).matching(identifier: "motion.probe").firstMatch
+            XCTAssertTrue(probe.waitForExistence(timeout: 6))
+            let values = (probe.value as? String ?? "").split(separator: "/").compactMap { Int($0) }
+            XCTAssertEqual(values.count, 2)
+            return values.count == 2 ? (values[0], values[1]) : (-1, -1)
+        }
+        // Wait for the injected wallpaper to finish loading before counting.
+        Thread.sleep(forTimeInterval: 1.0)
+        let before = counters()
+        XCTAssertGreaterThan(before.reads, 0)
+        let y = (folder.frame.maxY + 22) / app.frame.height
+        for _ in 0..<2 {
+            showLastPage()
+            let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.10, dy: y))
+            let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.90, dy: y))
+            left.press(forDuration: 0.05, thenDragTo: right, withVelocity: .slow, thenHoldForDuration: 0.1)
+            XCTAssertTrue(folder.waitForExistence(timeout: 6))
+            XCTAssertEqual(control("search").value as? String, "1 / 2")
+        }
+        let after = counters()
+        XCTAssertEqual(before.reads, after.reads, "A page change rebuilt the full app list")
+        XCTAssertGreaterThanOrEqual(after.moves - before.moves, 4)
+    }
+
     func testFramePreferencesInTwoWindows() {
         start(["-frameCheck"])
         let result = app.staticTexts["frame.check"]

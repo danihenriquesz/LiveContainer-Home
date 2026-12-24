@@ -105,7 +105,14 @@ struct LCHomeView: View {
     @AppStorage("LCHomeShowDock") private var showDock = true
     @AppStorage("LCHomeLauncherStyle") private var style: LCHomeLauncherStyle = .classic
     @State private var activity = LCHomePageActivity()
-    @State private var page = 0
+    // Keep an unobserved, stable reference here. Only the native pages and
+    // page control subscribe to selection changes. The wallpaper, dock and
+    // LCHomeContent (including the full app list) are independent of them.
+    @State private var selection = LCHomeSelection()
+    private var page: Int {
+        get { selection.page }
+        nonmutating set { selection.page = newValue }
+    }
     @State private var pageBeforeSearch = 0
     @State private var searching = false
     @State private var query = ""
@@ -210,7 +217,7 @@ struct LCHomeView: View {
                     }
             }
             if !searching {
-                LCHomePageControl(plan: plan, style: style, darkInk: darkInk, activity: activity, page: $page) {
+                LCHomePageControl(plan: plan, style: style, darkInk: darkInk, activity: activity, selection: selection) {
                     pageBeforeSearch = page
                     page = 0
                     searching = true
@@ -226,7 +233,8 @@ struct LCHomeView: View {
                        margin: CGFloat, width: CGFloat, height: CGFloat) -> some View {
         let count = plan.count
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0), count: layout.columns)
-        return TabView(selection: $page) {
+        return LCHomeNativePages(selection: selection, activity: activity, drag: drag,
+                                 plan: plan, width: width, searching: searching, darkInk: darkInk) {
             ForEach(0..<count, id: \.self) { i in
                 let items = layout.slice(apps.grid, page: i)
                 let tiles = LazyVGrid(columns: columns, alignment: .center, spacing: 0) {
@@ -252,15 +260,6 @@ struct LCHomeView: View {
                     }
                 }
                 .tag(i)
-            }
-        }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        .modifier(LCHomeSwipeObserver(activity: activity, drag: drag, page: page,
-                                      count: searching ? 0 : count, width: width))
-        .overlay(alignment: .bottom) {
-            if searching && count > 1 {
-                LCHomePageDots(plan: plan, current: min(page, count - 1), ink: darkInk ? .black : .white)
-                    .allowsHitTesting(false)
             }
         }
         .onChange(of: count) { newCount in page = min(page, newCount - 1) }
@@ -380,7 +379,6 @@ struct LCHomeView: View {
             LCAppBanner(appModel: app.model, delegate: delegate, homePin: pin)
                 .frame(width: size, height: size)
                 .overlay { if style == .glass { LCHomeIconRim(side: size) } }
-                .shadow(color: .black.opacity(0.17), radius: 4, y: 2)
             if showName { caption(app.model.homeName) }
         }
         .frame(maxWidth: .infinity)
@@ -599,5 +597,33 @@ struct LCHomeShortcutIcon: View {
             .clipShape(RoundedRectangle(cornerRadius: size * 0.224, style: .continuous))
             .overlay { if style == .glass { LCHomeIconRim(side: size) } }
             .shadow(color: .black.opacity(0.15), radius: 3, y: 1.5)
+    }
+}
+
+// The page content is built from the parent's current layout. A selection
+// update only changes the native pager binding and the indicator.
+private struct LCHomeNativePages<Pages: View>: View {
+    @ObservedObject var selection: LCHomeSelection
+    let activity: LCHomePageActivity
+    let drag: LCHomeDrag
+    let plan: LCHomePages
+    let width: CGFloat
+    let searching: Bool
+    let darkInk: Bool
+    @ViewBuilder let pages: Pages
+
+    var body: some View {
+        let count = plan.count
+        let page = selection.page
+        TabView(selection: $selection.page) { pages }
+        .tabViewStyle(.page(indexDisplayMode: .never))
+        .modifier(LCHomeSwipeObserver(activity: activity, drag: drag, page: page,
+                                      count: searching ? 0 : count, width: width))
+        .overlay(alignment: .bottom) {
+            if searching && count > 1 {
+                LCHomePageDots(plan: plan, current: min(page, count - 1), ink: darkInk ? .black : .white)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }

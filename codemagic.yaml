@@ -56,3 +56,47 @@ workflows:
           exit "$status"
     artifacts:
       - SimulatorChecks-iOS18.zip
+
+  launcher-motion-26:
+    name: Home motion iOS 26
+    instance_type: mac_mini_m2
+    max_build_duration: 14
+    environment:
+      xcode: "26.3"
+      vars:
+        HOME_TEST_SCOPE: "motion"
+        HOME_TEST_IOS: "26"
+    scripts:
+      - name: Run iOS 26 launcher tests
+        script: |
+          set -e
+          status=0
+          bash HomeTests/Simulator/run.sh || status=$?
+          if [ -d SimulatorChecks ]; then
+            (cd SimulatorChecks && zip -qr "../SimulatorChecks-iOS26.zip" .)
+          fi
+          exit "$status"
+    artifacts:
+      - SimulatorChecks-iOS26.zip
+
+  launcher-motion-18:
+    name: Home motion iOS 18
+    instance_type: mac_mini_m2
+    max_build_duration: 14
+    environment:
+      xcode: "16.4"
+      vars:
+        HOME_TEST_SCOPE: "motion"
+        HOME_TEST_IOS: "18"
+    scripts:
+      - name: Run iOS 18 launcher tests
+        script: |
+          set -e
+          status=0
+          bash HomeTests/Simulator/run.sh || status=$?
+          if [ -d SimulatorChecks ]; then
+            (cd SimulatorChecks && zip -qr "../SimulatorChecks-iOS18.zip" .)
+          fi
+          exit "$status"
+    artifacts:
+      - SimulatorChecks-iOS18.zip

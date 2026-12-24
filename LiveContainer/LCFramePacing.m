@@ -1,4 +1,4 @@
-// LiveContainer Home • 2026-12-23
+// LiveContainer Home • 2026-12-24
 // The launcher and each LiveProcess run the same bootstrap. Install once
 // per process, before UIKit makes its windows visible. No guest bundle edits.
 #import "LCFramePacing.h"
@@ -7,10 +7,60 @@
 
 #if __IPHONE_OS_VERSION_MAX_ALLOWED >= 180000 && !TARGET_OS_MACCATALYST
 
+// The SwiftUI framework and the host are separate targets. A signal names
+// only the window whose launcher moved. No touch data or guest gestures.
+static NSNotificationName const LCHomeMotion = @"LCHomeInteractiveMotion";
+
+API_AVAILABLE(ios(18.0))
+@interface LCWindowPacing : NSObject
+@property(nonatomic, strong) UIUpdateLink *link;
+@property(nonatomic) int peak;
+@property(nonatomic) CFTimeInterval until;
+- (void)configure:(int)peak;
+- (void)motionAt:(CFTimeInterval)now;
+- (void)expireAt:(CFTimeInterval)now;
+- (void)stop;
+@end
+
+@implementation LCWindowPacing
+- (void)configure:(int)peak {
+    if (_peak != peak) {
+        _peak = peak;
+        _link.preferredFrameRateRange = CAFrameRateRangeMake(_until > 0 ? peak : 60, peak, peak);
+    }
+    if (!_link.enabled) _link.enabled = YES;
+}
+
+- (void)motionAt:(CFTimeInterval)now {
+    if (!_link.enabled || !_peak) return;
+    // Cover the native deceleration even after a short flick. A subsequent
+    // gesture extends the same deadline without scheduling another timer.
+    BOOL starting = _until == 0;
+    _until = now + 0.60;
+    if (starting) {
+        _link.preferredFrameRateRange = CAFrameRateRangeMake(_peak, _peak, _peak);
+        _link.requiresContinuousUpdates = YES;
+    }
+}
+
+- (void)expireAt:(CFTimeInterval)now {
+    if (_until == 0 || now < _until) return;
+    _until = 0;
+    _link.requiresContinuousUpdates = NO;
+    _link.preferredFrameRateRange = CAFrameRateRangeMake(60, _peak, _peak);
+}
+
+- (void)stop {
+    _until = 0;
+    _link.enabled = NO;
+    _link.requiresContinuousUpdates = NO;
+}
+@end
+
 API_AVAILABLE(ios(18.0))
 @interface LCFramePacing : NSObject
 @property(nonatomic, strong) NSHashTable<UIWindow *> *windows;
-@property(nonatomic, strong) NSMapTable<UIWindow *, UIUpdateLink *> *links;
+@property(nonatomic, strong) NSMapTable<UIWindow *, LCWindowPacing *> *links;
 @property(nonatomic) BOOL suspended;
 - (void)applyPeak:(int)peak to:(UIWindow *)window;
 @end
@@ -22,6 +72,7 @@ API_AVAILABLE(ios(18.0))
         _windows = NSHashTable.weakObjectsHashTable;
         _links = NSMapTable.weakToStrongObjectsMapTable;
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+        [center addObserver:self selector:@selector(launcherMoved:) name:LCHomeMotion object:nil];
         for (NSNotificationName name in @[UIWindowDidBecomeVisibleNotification, UIWindowDidBecomeKeyNotification,
                     UIWindowDidBecomeHiddenNotification, UISceneDidActivateNotification,
                     UISceneWillDeactivateNotification, UISceneDidDisconnectNotification,
@@ -34,8 +85,15 @@ API_AVAILABLE(ios(18.0))
     return self;
 }
 
+- (void)launcherMoved:(NSNotification *)note {
+    // Look up an existing eligible link only. Motion cannot override a
+    // suspension, Low Power Mode, a thermal limit or a 60 Hz display.
+    if (!NSThread.isMainThread || ![note.object isKindOfClass:UIWindow.class]) return;
+    [[self.links objectForKey:note.object] motionAt:CACurrentMediaTime()];
+}
+
 - (void)stop:(UIWindow *)window {
-    [self.links objectForKey:window].enabled = NO;
+    [[self.links objectForKey:window] stop];
     [self.links removeObjectForKey:window];
 }
 
@@ -55,16 +113,24 @@ API_AVAILABLE(ios(18.0))
         [self stop:window];
         return;
     }
-    UIUpdateLink *link = [self.links objectForKey:window];
-    if (!link) {
+    LCWindowPacing *state = [self.links objectForKey:window];
+    if (!state) {
+        state = [LCWindowPacing new];
+        UIUpdateLink *link;
         // A UIWindow is the root of its hierarchy. Bind to the scene
         // directly, including when a guest replaces its root controller.
         // Legacy windows without scenes use an attached content view.
         // Attach an action before enabling. The weak capture also covers
         // removal without a hide notification. Never drive a redraw here.
         __weak UIWindow *owner = window;
+        __weak LCWindowPacing *weakState = state;
         void (^action)(UIUpdateLink *, UIUpdateInfo *) = ^(UIUpdateLink *current, UIUpdateInfo *info) {
-            if (!owner) current.enabled = NO;
+            LCWindowPacing *session = weakState;
+            if (!owner || !session) {
+                current.enabled = NO;
+            } else if (session.until > 0) {
+                [session expireAt:CACurrentMediaTime()];
+            }
         };
         if (window.windowScene) {
             link = [UIUpdateLink updateLinkForWindowScene:window.windowScene actionHandler:action];
@@ -74,12 +140,11 @@ API_AVAILABLE(ios(18.0))
             link = [UIUpdateLink updateLinkForView:content actionHandler:action];
         }
         if (!link) return;
-        // Express a preference only for updates UIKit already produces.
         link.requiresContinuousUpdates = NO;
-        [self.links setObject:link forKey:window];
+        state.link = link;
+        [self.links setObject:state forKey:window];
     }
-    link.preferredFrameRateRange = CAFrameRateRangeMake(60, peak, peak);
-    if (!link.enabled) link.enabled = YES;
+    [state configure:peak];
 }
 
 - (void)changed:(NSNotification *)note {

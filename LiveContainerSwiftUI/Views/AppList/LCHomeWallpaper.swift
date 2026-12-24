@@ -114,8 +114,10 @@ struct LCHomeWallpaperSample {
     let brightness: Double
 
     init(_ image: UIImage) {
-        self.image = image
-        guard let source = image.cgImage else { brightness = 0; return }
+        // The store builds samples off the main thread. Decode the whole JPEG
+        // here, before the wallpaper and its two glass regions first appear.
+        self.image = image.preparingForDisplay() ?? image
+        guard let source = self.image.cgImage else { brightness = 0; return }
         let width = CGFloat(source.width)
         let height = CGFloat(source.height)
         let region = CGRect(x: width * 0.41, y: height * 0.69, width: width * 0.18, height: height * 0.18)
@@ -276,8 +278,14 @@ struct LCHomeStyleSheet: View {
                                 Button {
                                     theme = item
                                 } label: {
-                                    LCHomeWallpaper(theme: item, image: photo.image, dim: 0)
+                                    // The decorative canvas ignores touches. Give the
+                                    // button its own hit area, even without a checkmark.
+                                    Rectangle().fill(Color.clear)
+                                        .frame(maxWidth: .infinity)
                                         .frame(height: 56)
+                                        .background {
+                                            LCHomeWallpaper(theme: item, image: photo.image, dim: 0)
+                                        }
                                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                         .overlay {
                                             if item == theme {
@@ -285,8 +293,11 @@ struct LCHomeStyleSheet: View {
                                                     .foregroundColor(.white).shadow(radius: 2)
                                             }
                                         }
+                                        .contentShape(Rectangle())
                                 }
                                 .buttonStyle(.plain)
+                                .disabled(photo.busy)
+                                .accessibilityIdentifier("home.wallpaper.\(item.rawValue)")
                                 .accessibilityLabel(item.name)
                                 .accessibilityAddTraits(item == theme ? .isSelected : [])
                             }

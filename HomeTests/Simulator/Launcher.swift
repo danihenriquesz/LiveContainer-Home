@@ -27,7 +27,12 @@ class SharedModel: ObservableObject {
 }
 enum AppSortType: String { case defaultOrder, custom }
 final class LCAppSortManager: ObservableObject {
-    let sortedApps: [LCAppModel] = {
+    static var reads = 0
+    var sortedApps: [LCAppModel] {
+        Self.reads += 1
+        return items
+    }
+    private let items: [LCAppModel] = {
         let args = CommandLine.arguments
         let n = args.contains("-four") ? 75 : args.contains("-one") ? 9 : args.contains("-footer") ? 37 : 42
         return (0..<n).map(LCAppModel.init)
@@ -95,6 +100,33 @@ struct LCAppBanner: UIViewRepresentable {
         icon.update(model: appModel, dark: false, multitask: false)
         icon.accessibilityIdentifier = "tile\(appModel.index)"
     }
+}
+
+// Inspect work on the gesture path without publishing SwiftUI state. Query
+// from XCUITest after the page settles, never during a frame.
+private struct MotionProbe: UIViewRepresentable {
+    final class Counter: UILabel {
+        private var moves = 0
+        @objc func moved(_ note: Notification) {
+            if let sender = note.object as? UIWindow, sender === window { moves += 1 }
+        }
+        override var accessibilityValue: String? {
+            get { "\(LCAppSortManager.reads)/\(moves)" }
+            set { }
+        }
+    }
+
+    func makeUIView(context: Context) -> Counter {
+        let view = Counter()
+        view.isAccessibilityElement = true
+        view.accessibilityIdentifier = "motion.probe"
+        view.accessibilityLabel = "Reads and motion requests"
+        NotificationCenter.default.addObserver(view, selector: #selector(Counter.moved(_:)),
+            name: Notification.Name("LCHomeInteractiveMotion"), object: nil)
+        return view
+    }
+
+    func updateUIView(_ uiView: Counter, context: Context) {}
 }
 
 @main
@@ -257,6 +289,11 @@ struct LauncherFixture: App {
             .overlay {
                 if CommandLine.arguments.contains("-frameCheck") {
                     Text(linkResult).accessibilityIdentifier("frame.check")
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if CommandLine.arguments.contains("-probe") {
+                    MotionProbe().frame(width: 20, height: 20).allowsHitTesting(false)
                 }
             }
             .task { await preview() }

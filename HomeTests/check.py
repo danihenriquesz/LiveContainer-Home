@@ -74,16 +74,18 @@ for entry in folder_strings.values():
 print("OK: folder strings in three languages")
 tabs = (views / "LCTabView.swift").read_text()
 home_view = (views / "AppList/LCHomeView.swift").read_text()
-assert "TabView(selection: $page)" in home_view and ".tabViewStyle(.page(" in home_view
+assert "TabView(selection: $selection.page)" in home_view and ".tabViewStyle(.page(" in home_view
 for removed in ("LCHomePager", "LCNavigationRefresh", "UIUpdateLink", "CADisplayLink", "preferredFrameRateRange"):
     assert removed not in tabs + home_view, removed
 pacing = Path("LiveContainer/LCFramePacing.m").read_text()
 assert "requiresContinuousUpdates = NO" in pacing and "preferredFrameRateRange" in pacing
-assert "CADisplayLink" not in pacing and "requiresContinuousUpdates = YES" not in pacing
+assert "CADisplayLink" not in pacing and "requiresContinuousUpdates = YES" in pacing
+assert "expireAt:CACurrentMediaTime()" in pacing and "motionAt:CACurrentMediaTime()" in pacing
+assert "LCHomeInteractiveMotion" in pacing and "LCHomeInteractiveMotion" in (views / "AppList/LCHomeDrag.swift").read_text()
 assert "LCObserveFramePacing();" in Path("LiveContainer/LCBootstrap.m").read_text()
 for host in ("LiveContainer", "LiveProcess"):
     assert plistlib.loads(Path(host, "Info.plist").read_bytes())["CADisableMinimumFrameDurationOnPhone"] is True
-print("OK: native paging, passive refresh requests and ProMotion keys in both hosts")
+print("OK: native paging, bounded motion requests and ProMotion keys in both hosts")
 
 
 def fixture(store, missing=None, home=True):

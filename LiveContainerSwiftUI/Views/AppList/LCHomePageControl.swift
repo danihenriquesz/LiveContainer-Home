@@ -4,6 +4,15 @@ import SwiftUI
 import UIKit
 
 @MainActor
+final class LCHomeSelection: ObservableObject {
+    @Published private var index = 0
+    var page: Int {
+        get { index }
+        set { if newValue != index { index = newValue } }
+    }
+}
+
+@MainActor
 final class LCHomePageActivity: ObservableObject {
     @Published private(set) var dots = false
     @Published private(set) var preview: Int?
@@ -136,14 +145,19 @@ struct LCHomeSwipeObserver: ViewModifier {
     func body(content: Content) -> some View {
         content.simultaneousGesture(
             DragGesture(minimumDistance: 8, coordinateSpace: .global)
-                .updating($active) { _, flag, _ in flag = true }
+                .updating($active) { _, flag, _ in if !flag { flag = true } }
                 .onChanged { value in
                     let delta = value.translation
                     guard !drag.isDragging, abs(delta.width) > abs(delta.height), width > 0 else { return }
+                    drag.pageMoved()
                     activity.swipe(from: page, count: count, fraction: delta.width / width,
                                    rtl: direction == .rightToLeft)
                 }
-                .onEnded { _ in activity.finishSwipe() },
+                .onEnded { value in
+                    let delta = value.translation
+                    if !drag.isDragging && abs(delta.width) > abs(delta.height) { drag.pageMoved(ending: true) }
+                    activity.finishSwipe()
+                },
             including: count > 1 ? .all : .subviews
         )
         .onChange(of: active) { if !$0 { activity.finishSwipe() } }
@@ -186,7 +200,11 @@ struct LCHomePageControl: View {
     let style: LCHomeLauncherStyle
     let darkInk: Bool
     @ObservedObject var activity: LCHomePageActivity
-    @Binding var page: Int
+    @ObservedObject var selection: LCHomeSelection
+    private var page: Int {
+        get { selection.page }
+        nonmutating set { selection.page = newValue }
+    }
     let search: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -275,6 +293,7 @@ private struct LCHomeBarTouch: UIViewRepresentable {
         var input: LCHomeBarTouch?
         private var start = CGPoint.zero
         private var downTime: TimeInterval = 0
+        private let motion = LCHomeMotion()
 
         override func accessibilityActivate() -> Bool {
             guard let input else { return false }
@@ -296,6 +315,7 @@ private struct LCHomeBarTouch: UIViewRepresentable {
         }
         override func continueTracking(_ touch: UITouch, with event: UIEvent?) -> Bool {
             let at = touch.location(in: window)
+            if abs(at.x - start.x) > 5 { motion.moved(in: window, ending: touch.phase == .ended) }
             input?.move(CGPoint(x: at.x - start.x, y: at.y - start.y))
             return true
         }

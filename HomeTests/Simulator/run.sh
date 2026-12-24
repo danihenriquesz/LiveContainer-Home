@@ -61,6 +61,14 @@ fi
 xcrun simctl io "$phone" screenshot "$output/Preview.png"
 xcrun simctl terminate "$phone" "$bundle" || true
 
+# A focused run is useful when changing the paging or compositing path.
+# Default runs still exercise the entire launcher test suite.
+if [[ "${HOME_TEST_SCOPE:-}" == motion ]]; then
+    for test in BarScrubbing FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe \
+                GlassTransmission PhotoPageRoundTrip PresetAfterPhoto DropOnLastCommand; do
+        args+=("-only-testing:LauncherTests/LauncherTests/test$test")
+    done
+fi
 set +e
 xcodebuild test-without-building "${args[@]}" -parallel-testing-enabled NO \
     -resultBundlePath Result.xcresult 2>&1 | tee smoke.log | \

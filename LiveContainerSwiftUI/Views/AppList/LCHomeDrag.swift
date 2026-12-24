@@ -3,6 +3,21 @@
 import SwiftUI
 import UIKit
 
+// Reuse existing launcher gesture callbacks and their actual window.
+// Avoid both a second pan recognizer and a notification on every frame.
+@MainActor
+final class LCHomeMotion {
+    private var nextSignal: TimeInterval = 0
+
+    func moved(in window: UIWindow?, ending: Bool = false) {
+        guard #available(iOS 18.0, *), let window else { return }
+        let now = CACurrentMediaTime()
+        guard ending || now >= nextSignal else { return }
+        nextSignal = now + 0.12
+        NotificationCenter.default.post(name: Notification.Name("LCHomeInteractiveMotion"), object: window)
+    }
+}
+
 struct LCHomeDragSite {
     let owner: LCHomeDrag
     let id: String
@@ -244,6 +259,11 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     private var edge = 0
     private var turn: DispatchWorkItem?
     var isDragging: Bool { active != nil }
+    private let motion = LCHomeMotion()
+
+    func pageMoved(ending: Bool = false) {
+        motion.moved(in: hold.view as? UIWindow, ending: ending)
+    }
 
     func register(_ icon: LCHomeDragControl) {
         controls.add(icon)
@@ -318,6 +338,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                 token.control?.alpha = 0.28
             }
             if token.moving {
+                motion.moved(in: window, ending: gesture.state == .ended)
                 token.lifted.center = CGPoint(x: token.origin.x + dx, y: token.origin.y + dy - 5)
                 trackEdge(point.x, in: window, token: token)
                 let target = target(for: token, at: point, in: window)

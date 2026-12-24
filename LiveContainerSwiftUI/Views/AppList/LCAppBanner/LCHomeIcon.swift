@@ -47,12 +47,21 @@ final class LCHomeIcon: LCHomeDragControl {
     private let windows = LCMultitaskBadge(frame: .zero)
     private let progress = CAShapeLayer()
     private let shade = CALayer()
+    private var drawnBounds = CGRect.null
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .secondarySystemBackground
         isAccessibilityElement = true
-        clipsToBounds = true
+        // Keep a fixed shadow outline on the outer layer. Only the image and
+        // optional signing shade need rounded corners, not the whole hierarchy.
+        layer.shadowColor = UIColor.black.cgColor
+        layer.shadowOpacity = 0.17
+        layer.shadowRadius = 4
+        layer.shadowOffset = CGSize(width: 0, height: 2)
+        image.clipsToBounds = true
+        image.layer.cornerCurve = .continuous
+        shade.cornerCurve = .continuous
         layer.cornerCurve = .continuous
         layer.borderWidth = 0.5
         layer.borderColor = UIColor.white.withAlphaComponent(0.18).cgColor
@@ -81,7 +90,13 @@ final class LCHomeIcon: LCHomeDragControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        layer.cornerRadius = bounds.width * 0.224
+        guard drawnBounds != bounds else { return }
+        drawnBounds = bounds
+        let radius = bounds.width * 0.224
+        layer.cornerRadius = radius
+        layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: radius).cgPath
+        image.layer.cornerRadius = radius
+        shade.cornerRadius = radius
         image.frame = bounds
         let size = min(19, max(15, (bounds.width * 0.29).rounded()))
         badge.frame = CGRect(x: 3, y: 3, width: size, height: size)
@@ -97,7 +112,8 @@ final class LCHomeIcon: LCHomeDragControl {
     }
 
     func update(model: LCAppModel, dark: Bool, multitask: Bool) {
-        image.image = model.homeIcon(dark)
+        let icon = model.homeIcon(dark)
+        if image.image !== icon { image.image = icon }
         isEnabled = !model.isAppRunning && !model.isSigningInProgress
         badge.isHidden = !model.uiIsLocked || model.isSigningInProgress
         windows.isHidden = !multitask || model.isSigningInProgress

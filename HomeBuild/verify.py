@@ -79,7 +79,8 @@ def verify_appearance(path):
             metadata = plistlib.loads(ipa.read(ROOT + target + "Info.plist"))
             assert metadata.get("CADisableMinimumFrameDurationOnPhone") is True
         shared = ipa.read(ROOT + "Frameworks/LiveContainerShared.framework/LiveContainerShared")
-        for marker in (b"LCFramePacing", b"updateLinkForView:actionHandler:",
+        for marker in (b"LCFramePacing", b"LCHomeInteractiveMotion", b"setRequiresContinuousUpdates:",
+                       b"updateLinkForView:actionHandler:",
                        b"updateLinkForWindowScene:actionHandler:", b"setPreferredFrameRateRange:"):
             assert marker in shared, marker
         print("OK: ProMotion configuration in both hosts and window observer in shared runtime")
@@ -87,7 +88,7 @@ def verify_appearance(path):
         assert shader.startswith(b"MTLB") and b"lcHomeLens" in shader
         print("OK: compiled Home refraction shader in the launcher framework")
         binary = ipa.read(ui + "LiveContainerSwiftUI")
-        for marker in (b"LCHomeLauncherStyle", b"LCHomeAppearance.v1", b"shortcuts://create-shortcut", b"setAlternateIconName:completionHandler:"):
+        for marker in (b"LCHomeInteractiveMotion", b"LCHomeLauncherStyle", b"LCHomeAppearance.v1", b"shortcuts://create-shortcut", b"setAlternateIconName:completionHandler:"):
             assert marker in binary, marker
         strings = plistlib.loads(ipa.read(ui + "pt-PT.lproj/HomeAppearance.strings"))
         assert strings["edit"] == "Nome e ícone" and strings["save"] == "Guardar"

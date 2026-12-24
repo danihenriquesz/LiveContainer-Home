@@ -1,6 +1,6 @@
 # LiveContainer Home
 
-Uma versão independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer) com um ecrã inicial para iPhone e iPad. Baseada na versão 3.8.15, revisão [5c4900e](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0). Alterações de 17, 18, 22 e 23 de dezembro de 2026 distribuídas com a [licença AGPL-3.0](LICENSE).
+Uma versão independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer) com um ecrã inicial para iPhone e iPad. Baseada na versão 3.8.15, revisão [5c4900e](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0). Alterações de 17, 18, 22, 23 e 24 de dezembro de 2026 distribuídas com a [licença AGPL-3.0](LICENSE).
 
 ## Barra de pesquisa e estilos
 
@@ -8,9 +8,11 @@ Toca em **Pesquisar** para iniciar uma pesquisa. Ao deslizar entre páginas, a l
 
 Em **Personalizar → Estilo do ecrã principal**, escolhe **iOS 18** (predefinido) ou **iOS 26/27**. A pré-visualização acompanha o estilo e o fundo escolhidos. No estilo 26/27, a Dock e a barra usam o fundo escolhido para simular vidro. O efeito de refração usa Metal a partir do iOS 17 e combina-se com Liquid Glass a partir do iOS 26. Em iOS 15 e 16 o efeito é mais simples. A barra respeita Reduzir movimento e Reduzir transparência. Com VoiceOver, usa os gestos de ajuste para mudar de página e o duplo toque para pesquisar.
 
+Em **Personalizar**, toca em qualquer ponto da miniatura de um fundo para o selecionar. Podes alternar entre as quatro cores e a fotografia guardada. A fotografia continua disponível até a substituíres ou removeres.
+
 ## ProMotion
 
-A partir do iOS 18, o LiveContainer pede ao sistema até 120 Hz durante as atualizações das janelas visíveis e ativas em ecrãs compatíveis. O pedido também se aplica à execução direta e às janelas de multitarefa. É suspenso em segundo plano, em modo de baixo consumo ou quando o dispositivo aquece demasiado. O ecrã em repouso continua a poder reduzir a frequência.
+A partir do iOS 18, o LiveContainer pede ao sistema até 120 Hz durante as atualizações das janelas visíveis e ativas em ecrãs compatíveis. O pedido também se aplica à execução direta e às janelas de multitarefa. É suspenso em segundo plano, em modo de baixo consumo ou quando o dispositivo aquece demasiado. Durante um deslize entre páginas, um gesto na barra ou o arrasto de um ícone, a janela do launcher pede a frequência máxima disponível até 120 Hz. O pedido contínuo termina 0,6 segundos após o último sinal de movimento. A mudança de página mantém a lista de apps e o fundo em memória.
 
 O iOS decide a frequência efetiva. Uma app que produz 30 ou 60 imagens por segundo pode continuar a fazê-lo. O LiveContainer deixa intactos os ficheiros e os limites de renderização de cada app. Para medir a fluidez, compara a mesma deslocação numa app, em execução direta e em multitarefa, num iPhone ProMotion com o Instruments. O simulador permite verificar o aspeto e os gestos, mas não mede a frequência do painel.
 
@@ -66,7 +68,7 @@ O perfil é guardado por instalação da app e aplica-se a todos os seus content
 
 A compilação da Home produz apenas **LiveContainer-Home.ipa**. Faz uma cópia dos dados, usa o mesmo método de assinatura e mantém as extensões para a multitarefa. As versões anteriores continuam na secção **Releases**.
 
-Na branch `feature/home-folders`, usa o workflow **LiveContainer Home** no Codemagic para compilar e verificar o IPA. Os workflows **Launcher tests iOS 18** e **Launcher tests iOS 26** testam o Launcher no simulador e guardam as capturas, sem gerar pacotes de instalação. A configuração do GitHub Actions fica disponível para execução manual.
+Na branch `feature/home-folders`, usa o workflow **LiveContainer Home** no Codemagic para compilar e verificar o IPA. Os workflows **Launcher tests iOS 18** e **Launcher tests iOS 26** testam o Launcher no simulador e guardam as capturas, sem gerar pacotes de instalação. Os workflows **Home motion iOS 18** e **Home motion iOS 26** limitam os testes à navegação, arrasto, atualização de ecrã, vidro e fundos. A configuração do GitHub Actions fica disponível para execução manual.
 
 Para compilar numa cópia Git limpa em macOS com Xcode 26.3 ou posterior, inicializa os submódulos e executa `bash HomeBuild/build.sh`. Os testes de lógica também correm em Linux com Swift e Python 3 através de `bash HomeTests/run.sh`. A [lista de testes em dispositivo](HomeTests/DEVICE.md) identifica o que ainda exige verificação em iPhone ou iPad.
 
