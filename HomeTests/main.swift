@@ -436,7 +436,10 @@ precondition(folderContent("Private").grid.isEmpty)
 arrangement.takeOut(a)
 precondition(arrangement.folders[0].members == [b, music])
 arrangement.takeOut(b)
-precondition(arrangement.folders.isEmpty && arrangement.pins == [music])
+precondition(arrangement.containing(music)?.name == "Jogos 🎲" && arrangement.pins == [folderID])
+precondition(LCHomePlacement(visible: Set(full), saved: arrangement.saved) == arrangement)
+arrangement.takeOut(music)
+precondition(arrangement.folders.isEmpty && arrangement.pins.isEmpty)
 let reduced = LCHomePlacement(visible: [a,c], savedFolders: persisted, savedPins: LCHomeDock.encode([folderID]))
 precondition(reduced.folders.isEmpty && reduced.pins == [a])
 var ungroup = restored
@@ -467,7 +470,7 @@ for offset in 0..<32 {
             switch item {
             case .app(let app): return [app.id]
             case .folder(let folder, let apps):
-                precondition(folder.members.count >= 2 && folder.members == apps.map(\.id))
+                precondition(!folder.members.isEmpty && folder.members == apps.map(\.id))
                 return folder.members
             }
         }
@@ -525,6 +528,12 @@ do {
             LCHomeDrop.resolve(source: "A", from: .grid, onto: id, in: .grid,
                                fraction: 0.5 + sign * x, dy: sign * y, hovering: active)
         }
+        let touch = CGPoint(x: box.midX + sign * box.width * 0.50, y: box.midY + 5)
+        let grip = CGPoint(x: 50 + sign * box.width * 0.35, y: 120)
+        let center = LCHomeFolderMotion.center(origin: CGPoint(x: 50, y: 120), start: grip, touch: touch)
+        precondition(hover(abs(center.x - box.midX) / box.width, 0, false) == .group(id))
+        precondition(hover(abs(touch.x - box.midX) / box.width, 0, false) != .group(id))
+        precondition(center.y == box.midY)
         precondition(hover(0.31, 0.38, false) == .group(id))
         precondition(hover(0.39, 0.45, false) != .group(id))
         precondition(hover(0.39, 0.45, true) == .group(id))
@@ -596,12 +605,19 @@ do {
     state.drop(ids[0], action: .group(a), roots: roots, showDock: true, defaultName: "")
     precondition(state == original)
     state.drop(ids[0], action: .move(.grid, ids[6], .after), roots: roots, showDock: true, defaultName: "")
-    precondition(Array(state.order.prefix(6)) == [ids[1], b, ids[4], ids[5], ids[6], ids[0]])
-    precondition(state.folders.count == 1 && state.containing(ids[0]) == nil)
+    precondition(Array(state.order.prefix(6)) == [a, b, ids[4], ids[5], ids[6], ids[0]])
+    precondition(state.folders.count == 2 && state.containing(ids[0]) == nil)
+    precondition(state.containing(ids[1])?.id == a && state.containing(ids[1])?.name == "A")
+    state = LCHomePlacement(visible: Set(ids), saved: state.saved)
+    precondition(state.containing(ids[1])?.members == [ids[1]])
+    state.drop(ids[1], action: .takeOut(a), roots: state.order, showDock: true, defaultName: "")
+    precondition(state.order.first == ids[1] && !state.order.contains(a) && state.folders.count == 1)
     state = original
     state.drop(ids[1], action: .group(b), roots: roots, showDock: true, defaultName: "")
-    precondition(state.folders.count == 1 && state.folders[0].members == [ids[2], ids[3], ids[1]])
-    precondition(state.order == [ids[0], b] + Array(ids.dropFirst(4)))
+    precondition(state.folders.count == 2 && state.containing(ids[1])?.members == [ids[2], ids[3], ids[1]])
+    precondition(state.order == roots)
+    state.drop(ids[0], action: .move(.grid, a, .after), roots: roots, showDock: true, defaultName: "")
+    precondition(state.order == [ids[0], b] + Array(ids.dropFirst(4)) && state.folders.count == 1)
     state = original
     for id in ids[5..<9] { state.togglePin(id) }
     let full = state
@@ -675,7 +691,7 @@ for size in [CGSize(width: 320, height: 528), CGSize(width: 375, height: 627),
     precondition(m.titleY - m.titleHeight / 2 >= 0 && m.titleY + m.titleHeight / 2 < m.top)
     precondition(m.verticalPadding + CGFloat(m.rows - 1) * m.rowHeight + m.side + 20 < m.height)
     if size.height > size.width { precondition(m.capacity == 9) }
-    for n in [2, 3, 9, 10, 13, 27, 45] {
+    for n in [1, 2, 3, 9, 10, 13, 27, 45] {
         let list = Array(allIDs.prefix(n))
         let displayed = (0..<m.pages(for: n)).flatMap { m.slice(list, page: $0) }
         precondition(displayed == list)

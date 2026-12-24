@@ -67,7 +67,7 @@ case "${HOME_TEST_SCOPE:-}" in
     overlays) tests=(DockAndPageControl PullToSearch WindowZoom) ;;
     folders) tests=(AddToFolder DockMinusOnlyUnpins EditInsideFolder EmptySpaceEditing FastFolderDrop
                    FolderMemberOrder FolderPages FramePreferencesInTwoWindows GroupApps LiveVacancy
-                   MoveWholeFolder PullOutAndPlace RenameAndReturn StationaryMenu TitleClearWhileEditing PullToSearch WindowZoom) ;;
+                   HeldMenuIntoDrag MoveWholeFolder OffsetGripIntoFolder PullOutAndPlace RenameAndReturn StationaryMenu TitleClearWhileEditing PullToSearch WindowZoom) ;;
     coast) tests=(FlickAndReturn FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe
                   PhotoResume PhotoPageRoundTrip DropOnLastCommand StationaryMenu) ;;
     motion) tests=(BarScrubbing FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe

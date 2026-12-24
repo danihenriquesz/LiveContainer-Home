@@ -38,6 +38,7 @@ struct LCHomeDragSite {
     let owner: LCHomeDrag
     let id: String
     let zone: LCHomeZone
+    let lastMember: Bool
     let leaveFolder: () -> Void
     let turnPage: (Int) -> Void
     let receive: (String, LCHomeDrop) -> String?
@@ -93,8 +94,9 @@ class LCHomeDragControl: UIControl {
         }
     }
 
-    func showMenu() {
-        guard window != nil, isEnabled, let menu = actions?() else { return }
+    @discardableResult
+    func showMenu() -> UIButton? {
+        guard window != nil, isEnabled, let menu = actions?() else { return nil }
         if #available(iOS 17.4, *) {
             // Use a separate menu anchor so opening it can never trigger a launch.
             let anchor = MenuAnchor(frame: bounds)
@@ -104,8 +106,10 @@ class LCHomeDragControl: UIControl {
             anchor.showsMenuAsPrimaryAction = true
             addSubview(anchor)
             anchor.performPrimaryAction()
+            return anchor
         } else {
             showActions(menu)
+            return nil
         }
     }
 
@@ -212,6 +216,8 @@ struct LCHomeDropArea: UIViewRepresentable {
 final class LCHomeReflow: ObservableObject {
     @Published var lifted: String?
     @Published var grouping: String?
+    @Published var landingFolder: String?
+    @Published var extracted: String?
     @Published private(set) var offsets: [String: CGSize] = [:]
     func shift(_ next: [String: CGSize], animated: Bool = true) {
         guard offsets != next else { return }
@@ -222,6 +228,15 @@ final class LCHomeReflow: ObservableObject {
             transaction.disablesAnimations = true
             withTransaction(transaction) { offsets = next }
         }
+    }
+}
+
+// The title can reappear while the two images are still folding in.
+struct LCHomeLandingFace: ViewModifier {
+    @ObservedObject var flow: LCHomeReflow
+    let id: String
+    func body(content: Content) -> some View {
+        content.opacity(flow.landingFolder == id ? 0 : 1)
     }
 }
 
@@ -287,6 +302,9 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         var exitWork: DispatchWorkItem?
         var foldWork: DispatchWorkItem?
         private var emphasis: UIVisualEffectView?
+        private var dwell: DispatchWorkItem?
+        private weak var menuAnchor: UIButton?
+        private(set) var showedMenu = false
 
         init(site: LCHomeDragSite, control: LCHomeDragControl, window: UIWindow, start: CGPoint) {
             self.site = site
@@ -312,19 +330,31 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             lifted.layer.shadowOffset = CGSize(width: 0, height: 5)
             lifted.layer.shadowRadius = 9
             window.addSubview(lifted)
-            // A stationary hold lifts the artwork out of the page. As soon as
-            // movement commits to a drag, restore the grid as the drop target.
-            if !site.owner.editing && !UIAccessibility.isReduceTransparencyEnabled &&
-                !UIAccessibility.isReduceMotionEnabled {
-                let backdrop = UIVisualEffectView(effect: nil)
-                backdrop.frame = window.bounds
-                backdrop.isUserInteractionEnabled = false
-                backdrop.accessibilityElementsHidden = true
-                window.insertSubview(backdrop, belowSubview: lifted)
-                emphasis = backdrop
-                UIView.animate(withDuration: 0.16, delay: 0, options: .allowUserInteraction) {
-                    backdrop.effect = UIBlurEffect(style: .systemUltraThinMaterial)
+            // A direct drag should never flash a full-screen menu blur.
+            if !site.owner.editing {
+                let work = DispatchWorkItem { [weak self, weak window] in
+                    guard let self, let window, !self.moving, self.lifted.superview === window,
+                          self.control?.site?.id == self.site.id else { return }
+                    if !UIAccessibility.isReduceTransparencyEnabled && !UIAccessibility.isReduceMotionEnabled {
+                        let backdrop = UIVisualEffectView(effect: nil)
+                        backdrop.frame = window.bounds
+                        backdrop.isUserInteractionEnabled = false
+                        backdrop.accessibilityElementsHidden = true
+                        window.insertSubview(backdrop, belowSubview: self.lifted)
+                        self.emphasis = backdrop
+                        UIView.animate(withDuration: 0.145, delay: 0, options: .allowUserInteraction) {
+                            backdrop.effect = UIBlurEffect(style: .systemUltraThinMaterial)
+                        }
+                    }
+                    // UIKit owns the actions, nested menus and dismissal.
+                    // On older systems defer the action sheet to touch-up.
+                    if #available(iOS 17.4, *), let anchor = self.control?.showMenu() {
+                        self.menuAnchor = anchor
+                        self.showedMenu = true
+                    }
                 }
+                dwell = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.355, execute: work)
             }
             if !UIAccessibility.isReduceMotionEnabled {
                 UIView.animate(withDuration: 0.14, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) {
@@ -334,6 +364,12 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         }
 
         func removeEmphasis(immediate: Bool = false) {
+            dwell?.cancel()
+            dwell = nil
+            if moving, let anchor = menuAnchor {
+                anchor.interactions.compactMap { $0 as? UIContextMenuInteraction }.first?.dismissMenu()
+                menuAnchor = nil
+            }
             guard let backdrop = emphasis else { return }
             emphasis = nil
             if immediate {
@@ -370,7 +406,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             // First acknowledge the collision without immediately eating
             // the target. A sustained hover or the actual release folds it.
             let reduced = UIAccessibility.isReduceMotionEnabled
-            UIView.animate(withDuration: reduced ? 0 : 0.14, delay: 0,
+            UIView.animate(withDuration: reduced ? 0 : 0.12, delay: 0,
                            options: [.allowUserInteraction, .curveEaseOut]) {
                 if existing == nil {
                     image.alpha = 0.6
@@ -439,6 +475,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                            options: [.beginFromCurrentState, .allowUserInteraction]) {
                 view.center = target
                 view.transform = .identity
+                view.layer.shadowOpacity = 0
                 if onLanding == nil { view.alpha = 0 }
             } completion: { _ in
                 onLanding?()
@@ -488,6 +525,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     private var preview: Target?
     private var groupWork: DispatchWorkItem?
     private var vacancyWork: DispatchWorkItem?
+    private var vacancySince: TimeInterval?
     private weak var landingPlate: UIView?
     private weak var landingImage: UIView?
     private var lastAction: LCHomeDrop?
@@ -557,9 +595,9 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             }
             if token.moving {
                 motion.moved(in: window, ending: gesture.state == .ended)
-                token.lifted.center = CGPoint(x: token.origin.x + dx, y: token.origin.y + dy - 5)
+                token.lifted.center = LCHomeFolderMotion.center(origin: token.origin, start: token.start, touch: point)
                 trackEdge(point, in: window, token: token)
-                let target = target(for: token, at: point, in: window)
+                let target = target(for: token, at: token.lifted.center, in: window)
                 if gesture.state == .ended {
                     if let target, case .group(let id) = target.action,
                        settleGroup(id, target: target, token: token, window: window) { return }
@@ -588,7 +626,9 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                 reset()
                 token.finish(accepted: false, immediately: true)
                 if icon?.site?.id == token.site.id {
-                    if !editing { icon?.showMenu() }
+                    if !editing {
+                        if !token.showedMenu { icon?.showMenu() }
+                    }
                     else if let folder = icon as? LCHomeFolderIcon { folder.reveal(editing: false) }
                 }
             }
@@ -614,9 +654,18 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             guard let self, let token, self.active === token, self.edge == side else { return }
             self.highlight(nil)
             token.site.turnPage(token.rtl ? -side : side)
+            self.refreshTarget(after: 0.26, token: token)
         }
         turn = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.48, execute: work)
+    }
+
+    // A page or folder may move beneath a completely stationary touch.
+    private func refreshTarget(after delay: TimeInterval, token: Token) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak token] in
+            guard let self, let token, self.active === token, let window = self.hold.view else { return }
+            self.highlight(self.target(for: token, at: token.lifted.center, in: window))
+        }
     }
 
     private func cancelTurn() {
@@ -631,7 +680,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         landingImage?.removeFromSuperview()
         landingPlate = nil
         landingImage = nil
-        flow.grouping = nil
+        flow.landingFolder = nil
         flow.shift([:], animated: false)
     }
 
@@ -644,6 +693,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     private func reset(commit: Bool = false, settling: Bool = false) {
         cancelTurn()
         active?.exitWork?.cancel()
+        if flow.extracted != nil { flow.extracted = nil }
         clearGroup()
         preview = nil
         flow.shift([:], animated: !commit)
@@ -654,8 +704,31 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     }
 
     private func target(for token: Token, at point: CGPoint, in window: UIView) -> Target? {
-        guard window.bounds.contains(point) else { return nil }
         let source = token.site
+        // Off the grid an extracted icon returns to the slot beside its
+        // folder (or replaces an empty folder). Never fade out a second copy.
+        func extraction(_ folder: String) -> Target {
+            if let area = pages.allObjects.first(where: {
+                $0.window === window && $0.zone == .grid && $0.slots?.ids.contains(folder) == true
+            }), let slots = area.slots, let index = slots.ids.firstIndex(of: folder) {
+                var ids = slots.ids
+                let landing = index + (source.lastMember ? 0 : 1)
+                if source.lastMember { ids.remove(at: index) }
+                ids.insert(source.id, at: landing)
+                let rect = area.convert(area.bounds, to: window)
+                return Target(action: .takeOut(folder), frame: slots.frame(landing, in: rect, rtl: token.rtl),
+                              order: ids, area: area)
+            }
+            return Target(action: .takeOut(folder), frame: .zero)
+        }
+        func outside() -> Target? {
+            if let preview, let area = preview.area, area.window === window,
+               area.convert(area.bounds, to: window).contains(CGPoint(x: preview.frame.midX, y: preview.frame.midY)) {
+                return preview
+            }
+            if case .folder(let id) = source.zone { return extraction(id) }
+            return nil
+        }
         var area: LCHomePageBounds?
         for page in pages.allObjects where page.window === window && page.slots != nil {
             if case .folder = source.zone, !token.exited {
@@ -671,22 +744,19 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                         token.exited = true
                         self.highlight(nil)
                         self.cancelTurn()
+                        self.flow.extracted = token.site.id
                         token.site.leaveFolder()
+                        self.refreshTarget(after: 0.20, token: token)
                     }
                     token.exitWork = work
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: work)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.20, execute: work)
                 }
-                return Target(action: .takeOut(id), frame: .zero)
+                return extraction(id)
             }
             token.exitWork?.cancel()
             token.exitWork = nil
         }
-        guard let area, let slots = area.slots else {
-            if token.exited, case .folder(let id) = source.zone {
-                return Target(action: .takeOut(id), frame: .zero)
-            }
-            return nil
-        }
+        guard let area, let slots = area.slots else { return outside() }
         let rect = area.convert(area.bounds, to: window)
         let zone = area.zone
         let rtl = token.rtl
@@ -696,7 +766,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         let canInsert = area.acceptsNew || zone == source.zone
 
         func insert(_ target: String?, _ edge: LCHomeEdge) -> Target? {
-            guard canInsert, target != source.id else { return nil }
+            guard canInsert else { return outside() }
             let order = slots.inserting(source.id, near: target, edge: edge, fromEarlierPage: earlier)
             guard let index = order.firstIndex(of: source.id) else { return nil }
             return Target(action: .move(zone, target, edge), frame: slots.frame(index, in: rect, rtl: rtl),
@@ -731,7 +801,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         if i < slots.ids.count, let edge = LCHomeSlots.boundary(fraction: fraction) {
             return insert(slots.ids[i], edge)
         }
-        if id == source.id { return samePage ? preview : nil }
+        if id == source.id { return samePage ? preview : insert(id, .at) }
         guard let action else { return nil }
         switch action {
         case .move(_, _, let edge) where edge != .at:
@@ -779,7 +849,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
 
         landingPlate = plate
         landingImage = token.lifted
-        flow.grouping = result
+        flow.landingFolder = result
         flow.shift(slots.groupOffsets(displayed: target.order, source: source, target: id,
                                       earlier: earlier, in: rect, rtl: token.rtl), animated: false)
         // Let SwiftUI place the new indices before releasing their offsets.
@@ -791,7 +861,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             guard let self, let plate, self.landingPlate === plate else { return }
             self.landingPlate = nil
             self.landingImage = nil
-            self.flow.grouping = nil
+            self.flow.landingFolder = nil
         }
         return true
     }
@@ -803,6 +873,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         groupWork = nil
         vacancyWork?.cancel()
         vacancyWork = nil
+        vacancySince = nil
         if let plate = folderPlate {
             folderPlate = nil
             UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.10, delay: 0,
@@ -817,6 +888,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
 
     private func highlight(_ target: Target?) {
         guard target?.action != lastAction || (target == nil && preview != nil) else { return }
+        let pendingSince = vacancySince
         clearGroup()
         guard let target, let token = active, let window = hold.view,
               let area = target.area, let slots = area.slots else {
@@ -836,21 +908,36 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             }
             groupWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + LCHomeFolderMotion.hover, execute: work)
-        case .move:
-            // Traversing the edge on the way to an icon must not move that
-            // icon out from under the finger. Only a stable gap gets a spring.
+        case .takeOut, .move:
+            if case .takeOut = target.action, !token.exited { return }
+            // Coalesce moving insertion targets instead of restarting a
+            // debounce on each boundary. A fast sweep must still open gaps.
+            if preview?.area === area, preview?.order == target.order {
+                preview = target
+                return
+            }
+            let now = CACurrentMediaTime()
+            let since = pendingSince ?? now
+            vacancySince = since
+            let current = preview?.area === area ? preview?.order : slots.ids
+            let old = current?.firstIndex(of: token.site.id)
+            let next = target.order.firstIndex(of: token.site.id)
+            let distant = old.map { i in next.map { abs($0 - i) > 1 } ?? false } ?? false
+            let interval = LCHomeFolderMotion.vacancy * (distant ? 0.45 : 1)
+            let delay = max(0, interval - (now - since))
             let work = DispatchWorkItem { [weak self, weak token, weak window] in
                 guard let self, let token, let window, self.active === token,
                       self.lastAction == target.action, area.window === window,
                       area.slots?.ids == slots.ids else { return }
+                self.vacancySince = nil
+                self.vacancyWork = nil
                 self.preview = target
                 let shifts = slots.offsets(for: target.order, source: token.site.id,
                                            in: area.convert(area.bounds, to: window), rtl: token.rtl)
                 self.flow.shift(shifts)
             }
             vacancyWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + LCHomeFolderMotion.vacancy, execute: work)
-        case .takeOut: break
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
         }
     }
 }

@@ -82,6 +82,7 @@ struct LCHomeFolderPreview: UIViewRepresentable {
     let folder: LCHomeFolder
     let members: [LCHomeItem<LCAppModel>]
     let site: LCHomeDragSite
+    @ObservedObject var flow: LCHomeReflow
     let pinned: Bool
     let canPin: Bool
     let showDock: Bool
@@ -98,7 +99,8 @@ struct LCHomeFolderPreview: UIViewRepresentable {
         icon.open = open
         icon.accessibilityLabel = "\(LCHomeFolderText.folder), \(folder.name), \(members.count)"
         icon.accessibilityIdentifier = "home.folder"
-        icon.display(members.prefix(9).map { $0.model.homeIcon(dark) }, count: members.count)
+        let visible = members.filter { $0.id != flow.extracted }
+        icon.display(visible.prefix(9).map { $0.model.homeIcon(dark) }, count: visible.count)
         icon.actions = { [weak icon] in
             var actions = [UIAction(title: LCHomeFolderText.rename, image: UIImage(systemName: "pencil")) { [weak icon] _ in
                 icon?.reveal(editing: true)
@@ -114,19 +116,47 @@ struct LCHomeFolderPreview: UIViewRepresentable {
     }
 }
 
-// Blur the full screen independently of the card's expansion and collapse.
-struct LCHomeFolderBackdrop: View {
+// Animate the material's blur radius rather than cross-fading a sharp
+// launcher with a fully blurred duplicate. Keep the effect view opaque.
+private struct LCHomeFolderBackdrop: UIViewRepresentable {
+    let showing: Bool
+    let reduced: Bool
     @Environment(\.accessibilityReduceTransparency) private var opaque
-    var body: some View {
-        ZStack {
-            if opaque { Color(white: 0.16) }
-            else {
-                Rectangle().fill(.ultraThinMaterial)
-                Color.black.opacity(0.07)
-            }
+
+    final class Backdrop: UIVisualEffectView {
+        var visible = false
+        var solid = false
+    }
+
+    func makeUIView(context: Context) -> Backdrop { Backdrop(effect: nil) }
+
+    func updateUIView(_ view: Backdrop, context: Context) {
+        guard view.visible != showing || view.solid != opaque else { return }
+        view.visible = showing
+        view.solid = opaque
+        UIView.animate(withDuration: reduced ? 0.12 : (showing ? 0.205 : 0.19), delay: 0,
+                       options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseInOut]) {
+            view.effect = showing && !opaque ? UIBlurEffect(style: .systemUltraThinMaterial) : nil
+            view.backgroundColor = showing && opaque ? UIColor(white: 0.16, alpha: 1) : .clear
         }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
+    }
+}
+
+// These parts live inside a separate hosting controller. Observe dismissal
+// here as well, so captions vanish before they shrink into the thumbnail.
+struct LCHomeFolderDetail: ViewModifier {
+    @ObservedObject var session: LCHomeFolderSession
+    var plate = false
+    @State private var appeared = false
+    @Environment(\.accessibilityReduceMotion) private var reduced
+
+    func body(content: Content) -> some View {
+        let showing = appeared && !session.closing
+        let duration = plate ? (showing ? 0.17 : 0.16) : (showing ? 0.08 : 0.035)
+        let delay = plate ? (showing ? 0.0 : 0.105) : (showing ? 0.065 : 0.0)
+        return content.opacity(showing ? 1 : 0)
+            .animation(.easeOut(duration: reduced ? 0.1 : duration).delay(reduced ? 0 : delay), value: showing)
+            .onAppear { appeared = true }
     }
 }
 
@@ -257,8 +287,8 @@ private final class LCHomeCardController: UIViewController {
             change.toValue = NSValue(caTransform3D: closing ? small : CATransform3DIdentity)
         }
         change.timingFunction = closing
-            ? CAMediaTimingFunction(controlPoints: 0.22, 0.08, 0.32, 1)
-            : CAMediaTimingFunction(controlPoints: 0.19, 0.46, 0.34, 1)
+            ? CAMediaTimingFunction(controlPoints: 0.26, 0.08, 0.35, 1)
+            : CAMediaTimingFunction(controlPoints: 0.22, 0.20, 0.15, 1)
         change.duration = duration
         LCHomeMotion.pace(change, in: window)
         CATransaction.begin()
@@ -278,6 +308,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
     let folder: LCHomeFolder
     let members: [LCHomeItem<LCAppModel>]
     @ObservedObject var drag: LCHomeDrag
+    @Binding var receded: Bool
     let style: LCHomeLauncherStyle
     @ObservedObject var session: LCHomeFolderSession
     let finished: () -> Void
@@ -296,10 +327,10 @@ struct LCHomeFolderPanel<Tile: View>: View {
                                               safeBottom: proxy.safeAreaInsets.bottom)
             let showing = appeared && !session.closing
             ZStack(alignment: .top) {
-                LCHomeFolderBackdrop()
+                LCHomeFolderBackdrop(showing: showing, reduced: reduceMotion)
+                    .ignoresSafeArea()
                     .allowsHitTesting(false)
-                    .opacity(showing ? 1 : 0)
-                    .animation(.easeOut(duration: reduceMotion ? 0.12 : (showing ? 0.185 : 0.165)), value: showing)
+                    .accessibilityHidden(true)
                 backdrop
                 LCHomeFolderZoom(source: session.source, closing: session.closing, reduced: reduceMotion,
                                  finished: finished, card: folderPages(metrics))
@@ -316,9 +347,11 @@ struct LCHomeFolderPanel<Tile: View>: View {
             .allowsHitTesting(!session.closing)
             .onAppear {
                 appeared = true
+                receded = !session.closing
                 if session.rename { edit(select: true) }
             }
         }
+        .onChange(of: session.closing) { receded = !$0 }
         .onChange(of: drag.editing) { if !$0 { commitName() } }
         .onReceive(drag.flow.$lifted) { if $0 != nil { commitName() } }
         .accessibilityAddTraits(.isModal)
@@ -338,7 +371,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
     }
 
     private func title(_ metrics: LCHomeFolderMetrics) -> some View {
-        let fontSize = min(32, max(21, metrics.width * 0.082))
+        let fontSize = min(34, max(21, metrics.width * 0.102))
         let w = metrics.width * 0.956
         let h = metrics.titleHeight
         return Group {
@@ -355,7 +388,10 @@ struct LCHomeFolderPanel<Tile: View>: View {
                     .frame(width: w, height: h)
                     .contentShape(Rectangle())
                     .gesture(LongPressGesture(minimumDuration: LCHomeFolderMotion.titleHold, maximumDistance: 10)
-                        .onEnded { _ in edit(select: true) }.exclusively(before:
+                        .onEnded { _ in
+                            if drag.editing { edit(select: true) }
+                            else { drag.setEditing(true) }
+                        }.exclusively(before:
                             TapGesture().onEnded { if drag.editing { edit() } }))
                     .accessibilityAddTraits(.isButton)
                     .accessibilityRemoveTraits(.isStaticText)
@@ -425,7 +461,13 @@ struct LCHomeFolderPanel<Tile: View>: View {
         }
         .frame(width: m.width, height: m.height)
         .clipShape(shape)
-        .background { LCHomeSurface(style: style, role: .folder, shape: shape) }
+        .background {
+            shape.fill(Color(white: 0.85).opacity(0.26))
+                .overlay {
+                    LCHomeSurface(style: style, role: .folder, shape: shape)
+                        .modifier(LCHomeFolderDetail(session: session, plate: true))
+                }
+        }
         .overlay(alignment: .bottom) {
             if count > 1 {
                 HStack(spacing: 9) {

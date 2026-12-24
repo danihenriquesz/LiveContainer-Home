@@ -32,7 +32,7 @@ final class LCHomePageActivity: ObservableObject {
     }
 
     // Only the most recent interaction can return the control to Search.
-    func settled() {
+    func settled(after delay: TimeInterval = 1.18) {
         reveal()
         guard swipeOrigin == nil, scrub == nil else { return }
         let work = DispatchWorkItem { [weak self] in
@@ -40,7 +40,7 @@ final class LCHomePageActivity: ObservableObject {
             self.dots = false
         }
         idle = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.18, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     func swipe(from page: Int, count: Int, fraction: CGFloat, rtl: Bool) {
@@ -217,7 +217,7 @@ struct LCHomePageControl: View {
 
     var body: some View {
         let moving = activity.engaged && !reduceMotion
-        let showing = editing || (activity.dots && plan.count > 1)
+        let showing = editing || activity.dots
         let ink = darkInk ? Color(white: 0.15) : Color.white
         let highlighted = min(activity.preview ?? current, plan.count - 1)
         let spring: Animation? = reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.81)
@@ -259,6 +259,7 @@ struct LCHomePageControl: View {
             }
         }
         .onChange(of: page) { _ in if plan.count > 1 { activity.settled() } }
+        .onChange(of: editing) { if !$0 { activity.settled(after: 0.78) } }
         .onChange(of: plan.count) { _ in activity.reset() }
         .onChange(of: phase) { if $0 != .active { activity.reset() } }
         .onDisappear { activity.reset() }

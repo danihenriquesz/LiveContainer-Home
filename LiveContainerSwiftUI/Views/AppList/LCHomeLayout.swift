@@ -216,13 +216,19 @@ struct LCHomeRock {
 // One geometry for preview, landing and the live folder, including RTL.
 enum LCHomeFolderMotion {
     // Seconds, not frames. The last part of the expansion is a short settle.
-    static let open = 0.325
-    static let close = 0.255
+    static let open = 0.375
+    static let close = 0.300
     static let titleHold = 0.48
-    static let hover = 0.13
+    static let hover = 0.090
     static let fold = 0.91
     static let landing = 0.285
-    static let vacancy = 0.105
+    static let vacancy = 0.060
+
+    // Keep the original contact offset even for a grip at the corner.
+    // Aim and draw the drag with the same center.
+    static func center(origin: CGPoint, start: CGPoint, touch: CGPoint) -> CGPoint {
+        CGPoint(x: origin.x + touch.x - start.x, y: origin.y + touch.y - start.y - 5)
+    }
 
     static func pageCount(occupied: Int, editing: Bool) -> Int {
         max(1, occupied) + (editing ? 1 : 0)
@@ -240,8 +246,8 @@ enum LCHomeFolderMotion {
     // Center entry and escape have distinct radii. A few points of hand
     // motion must not replace a confirmed folder with an insertion gap.
     static func captures(dx: CGFloat, dy: CGFloat, hovering: Bool) -> Bool {
-        let x: CGFloat = hovering ? 0.425 : 0.355
-        let y: CGFloat = hovering ? 0.55 : 0.415
+        let x: CGFloat = hovering ? 0.425 : 0.375
+        let y: CGFloat = hovering ? 0.56 : 0.46
         return abs(dx) <= x && abs(dy) <= y
     }
 }
@@ -375,9 +381,12 @@ struct LCHomePlacement: Equatable {
         for var folder in saved.folders {
             guard folder.id.hasPrefix("folder/"), !visible.contains(folder.id),
                   seen.insert(folder.id).inserted else { continue }
+            // Preserve an intentional single-member folder. Keep filtering
+            // larger groups that shrink to one because an app is hidden.
+            let single = folder.members.count == 1
             var within = Set<String>()
             folder.members = folder.members.filter { visible.contains($0) && !used.contains($0) && within.insert($0).inserted }
-            if folder.members.count < 2 {
+            if folder.members.isEmpty || (!single && folder.members.count == 1) {
                 replacements[folder.id] = folder.members.first
                 continue
             }
@@ -443,10 +452,10 @@ struct LCHomePlacement: Equatable {
             order.insert(app, at: position + 1)
         }
         folders[i].members.removeAll { $0 == app }
-        if folders[i].members.count == 1, let last = folders[i].members.first {
+        if folders[i].members.isEmpty {
             let id = folders.remove(at: i).id
-            pins = pins.map { $0 == id ? last : $0 }
-            order = order.map { $0 == id ? last : $0 }
+            pins.removeAll { $0 == id }
+            order.removeAll { $0 == id }
         }
     }
 
@@ -487,12 +496,11 @@ struct LCHomePlacement: Equatable {
     }
 
     // A drag out of a folder remains a preview until release. Save the
-    // extraction and the destination together, including a collapsing pair.
+    // extraction and the destination together. Keep the folder until empty.
     mutating func drop(_ source: String, action: LCHomeDrop, roots: [String],
                        showDock: Bool, defaultName: String) {
         let parent = containing(source)
         var grid = roots
-        var destination = action
         if let parent {
             switch action {
             case .move(.folder, _, _): break
@@ -506,13 +514,11 @@ struct LCHomePlacement: Equatable {
                 order = roots
                 takeOut(source)
                 grid = order
-                if case .move(let zone, let id, let edge) = action, id == parent.id, parent.members.count == 2,
-                   let remaining = parent.members.first(where: { $0 != source }) {
-                    destination = .move(zone, remaining, edge)
-                }
+                // Removing the final member already put it in this slot.
+                if case .move(.grid, let id, _) = action, id == parent.id, parent.members.count == 1 { return }
             }
         }
-        switch destination {
+        switch action {
         case .group(let target):
             guard grid.contains(target), grid.contains(source) else { return }
             order = grid

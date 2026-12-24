@@ -522,6 +522,11 @@ final class LauncherTests: XCTestCase {
         XCTAssertFalse(input.waitForExistence(timeout: 0.6))
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         center(title).press(forDuration: 0.72)
+        XCTAssertTrue(control("folder.clear").waitForExistence(timeout: 4))
+        XCTAssertFalse(input.exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        picture("TitleEditWithoutKeyboard")
+        center(title).tap()
         XCTAssertTrue(input.waitForExistence(timeout: 4))
         XCTAssertEqual(input.frame.midY, titleY, accuracy: 3)
         input.typeText(" Pro")
@@ -673,7 +678,7 @@ final class LauncherTests: XCTestCase {
         blank.press(forDuration: 0.8)
         XCTAssertTrue(done.waitForExistence(timeout: 4))
         XCTAssertTrue(badge.waitForExistence(timeout: 4))
-        XCTAssertTrue(control("minus.folder/test").exists)
+        XCTAssertFalse(control("minus.folder/test").exists)
         XCTAssertEqual(tile(2).frame.midY, origin.midY, accuracy: 2)
         picture("Editing")
         center(done).tap()
@@ -719,6 +724,14 @@ final class LauncherTests: XCTestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists)
         picture("FolderEditing")
         center(badge).tap()
+        XCTAssertTrue(tile(1).waitForNonExistence(timeout: 4))
+        XCTAssertTrue(tile(0).isHittable)
+        offPanel()
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        XCTAssertTrue(folder.exists && tile(1).isHittable)
+        folder.tap()
+        XCTAssertTrue(control("minus.local/sample0").waitForExistence(timeout: 4))
+        center(control("minus.local/sample0")).tap()
         XCTAssertTrue(control("done").waitForExistence(timeout: 5))
         XCTAssertFalse(folder.exists)
         XCTAssertTrue(tile(1).isHittable && tile(0).isHittable)
@@ -762,10 +775,42 @@ final class LauncherTests: XCTestCase {
         XCTAssertTrue(tile(0).waitForExistence(timeout: 5))
         center(tile(0)).press(forDuration: 0.65, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 0.65)
         XCTAssertTrue(control("done").waitForExistence(timeout: 5))
-        XCTAssertFalse(folder.exists)
-        XCTAssertTrue(tile(0).isHittable && tile(1).isHittable)
+        XCTAssertTrue(folder.exists && tile(0).isHittable)
+        XCTAssertFalse(tile(1).exists)
         XCTAssertGreaterThan(tile(0).frame.midY, tile(4).frame.midY)
         picture("Extracted")
+        center(control("done")).tap()
+        app.terminate()
+        start(["-one", "-restore"])
+        XCTAssertTrue(tile(0).isHittable)
+        XCTAssertFalse(tile(1).exists)
+        folder.tap()
+        XCTAssertTrue(tile(1).waitForExistence(timeout: 5))
+        XCTAssertFalse(tile(0).exists)
+    }
+
+    func testOffsetGripIntoFolder() {
+        start(["-one", "-glass"])
+        // The finger finishes over the insertion boundary. The artwork
+        // itself overlaps the target, as when gripping the top-right.
+        let w = tile(2).frame.width
+        let start = center(tile(2)).withOffset(CGVector(dx: w * 0.34, dy: -w * 0.19))
+        let end = center(folder).withOffset(CGVector(dx: w * 0.49, dy: -w * 0.19))
+        start.press(forDuration: 0.58, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.25)
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        XCTAssertTrue(tile(2).waitForNonExistence(timeout: 4))
+        center(control("done")).tap()
+        folder.tap()
+        XCTAssertTrue(tile(2).waitForExistence(timeout: 5))
+    }
+
+    func testHeldMenuIntoDrag() {
+        start(["-one"])
+        center(tile(2)).press(forDuration: 1.15, thenDragTo: center(tile(3)),
+                              withVelocity: .slow, thenHoldForDuration: 0.36)
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "home.folder").count, 2)
+        XCTAssertTrue(tile(2).waitForNonExistence(timeout: 4))
     }
 
     func testStationaryMenu() {

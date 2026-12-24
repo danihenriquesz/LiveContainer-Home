@@ -45,7 +45,7 @@ struct LCHomeSurface<S: InsettableShape>: View {
         case .dock:
             shape.fill(.ultraThinMaterial).background(shape.fill(Color.black.opacity(0.10)))
         case .folder:
-            shape.fill(.regularMaterial).environment(\.colorScheme, .dark)
+            shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
                 .overlay(shape.fill(Color.white.opacity(0.06)))
                 .overlay(shape.strokeBorder(.white.opacity(0.13), lineWidth: 0.7))
         case .field:
@@ -56,7 +56,7 @@ struct LCHomeSurface<S: InsettableShape>: View {
     @ViewBuilder private var glass: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            Color.clear.glassEffect(.regular, in: shape)
+            Color.clear.glassEffect(role == .folder ? .clear : .regular, in: shape)
                 .environment(\.colorScheme, light ? .light : .dark)
         } else {
             opticalGlass
@@ -72,7 +72,7 @@ struct LCHomeSurface<S: InsettableShape>: View {
 
     private var opticalGlass: some View {
         ZStack {
-            shape.fill(.regularMaterial)
+            shape.fill(role == .folder ? Material.ultraThin : Material.regular)
                 .environment(\.colorScheme, light ? .light : .dark)
                 .opacity(0.91)
             shape.fill(shade)

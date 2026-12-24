@@ -36,7 +36,7 @@ Abre **Personalizar → LiveContainer no ecrã principal** ou procura a mesma op
 
 Mantém o dedo numa zona vazia durante cerca de meio segundo. Os ícones começam a oscilar e a pesquisa dá lugar aos pontos das páginas. Para terminar, toca em **Concluído** ou numa zona vazia da grelha. A opção **Reduzir movimento** mantém os controlos de edição sem a oscilação.
 
-Na grelha, **−** pede confirmação para desinstalar uma app local ou para desagrupar uma pasta. Dentro de uma pasta, **−** devolve a app à grelha. Na Dock, **−** apenas desafixa o ícone. Os atalhos fixos e as apps partilhadas na grelha não têm botão de desinstalação.
+Na grelha, **−** pede confirmação para desinstalar uma app local. As pastas não têm **−**. Para desagrupar as apps, abre o menu da pasta fora do modo de edição e confirma a escolha. Dentro de uma pasta, **−** devolve a app à grelha. Na Dock, **−** apenas desafixa o ícone. Os atalhos fixos e as apps partilhadas na grelha não têm botão de desinstalação.
 
 ## Começar
 
@@ -45,8 +45,8 @@ Na grelha, **−** pede confirmação para desinstalar uma app local ou para des
 3. Mantém o dedo sobre o ícone e levanta-o sem arrastar para abrir o menu de contentores, multitarefa, definições e remoção.
 4. Para criar uma pasta, mantém premida uma app e arrasta-a até ao centro de outra. Larga quando o ícone de destino aumentar de tamanho. Larga no centro de uma pasta para adicionar a app.
 5. Para mover uma app ou uma pasta inteira, arrasta-a para a margem de outro ícone. Os outros ícones afastam-se para abrir espaço enquanto arrastas. A ordem é guardada quando largas o dedo. Uma pasta também pode ocupar o lugar de outro ícone. Mantém o dedo junto à margem do ecrã para mudar de página.
-6. Toca na pasta para a abrir. Mantém o dedo no título durante cerca de meio segundo para mudar o nome. Se os ícones já estiverem a oscilar, basta um toque. O **×** limpa o texto. Confirma no teclado ou toca no fundo desfocado para terminar a edição do nome. Um nome vazio mantém o título anterior. Toca no fundo com o teclado fechado para sair da pasta.
-7. Arrasta uma app para fora da pasta e espera um instante sem levantar o dedo para escolher o destino. Também podes escolher **Retirar da pasta** no menu da app ou tocar em **−** no modo de edição. A pasta desaparece quando só fica uma app. Os contentores e os dados ficam onde estavam.
+6. Toca na pasta para a abrir. Mantém o dedo no título durante cerca de meio segundo para entrar em edição sem abrir o teclado. Quando os ícones estiverem a oscilar, toca no título para escrever. O **×** limpa o texto. Confirma no teclado ou toca no fundo desfocado para terminar a edição do nome. Um nome vazio mantém o título anterior. Toca no fundo com o teclado fechado para sair da pasta.
+7. Arrasta uma app para fora da pasta e espera um instante sem levantar o dedo para escolher o destino. Também podes escolher **Retirar da pasta** no menu da app ou tocar em **−** no modo de edição. A pasta conserva o nome e a posição mesmo com uma só app. Desaparece quando retiras a última. Os contentores e os dados ficam onde estavam.
 8. Mantém uma pasta premida sem arrastar para a renomear, fixar na Dock ou desagrupar. Em **… → Personalizar**, escolhe um fundo, ajusta a luminosidade ou muda o tamanho dos ícones. Alterar a ordenação em **… → Organizar apps** substitui a ordem manual da grelha.
 
 A Dock aceita até quatro ícones de apps ou pastas e mantém os nomes acessíveis ao VoiceOver. Os menus **+** e **…** acompanham o fim da grelha quando instalas ou moves apps. Não podem ser arrastados, fixados ou incluídos em pastas. A pesquisa mostra as apps individualmente, incluindo as que estão em pastas. Volta à grelha para as arrastar. Os atalhos que dão lugar às apps continuam disponíveis em **…**. A pesquisa também encontra as apps da Dock. As apps ocultas continuam na **Lista completa de apps**, com a autenticação e os gestos originais. Toca na casa na barra superior para regressar ao ecrã inicial.
