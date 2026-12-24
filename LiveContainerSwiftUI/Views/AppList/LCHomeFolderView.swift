@@ -8,6 +8,8 @@ enum LCHomeFolderText {
     private static func label(_ key: String, _ fallback: String) -> String {
         Bundle(for: Resources.self).localizedString(forKey: key, value: fallback, table: "HomeFolders")
     }
+    static let edit = label("edit", "Edit")
+    static let keepApps = label("keepApps", "All apps will stay on the Home Screen.")
     static let folder = label("folder", "Folder")
     static let rename = label("rename", "Rename folder")
     static let remove = label("remove", "Remove from Folder")
@@ -114,16 +116,30 @@ struct LCHomeFolderPreview: UIViewRepresentable {
     }
 }
 
+// Blur the full screen independently of the card's expansion and collapse.
+struct LCHomeFolderBackdrop: View {
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    var body: some View {
+        ZStack {
+            if opaque { Color(white: 0.16) }
+            else {
+                Rectangle().fill(.ultraThinMaterial)
+                Color.black.opacity(0.07)
+            }
+        }
+        .ignoresSafeArea()
+        .accessibilityHidden(true)
+    }
+}
+
 struct LCHomeFolderPanel<Tile: View>: View {
     let folder: LCHomeFolder
     let members: [LCHomeItem<LCAppModel>]
-    let drag: LCHomeDrag
+    @ObservedObject var drag: LCHomeDrag
     let style: LCHomeLauncherStyle
-    let anchor: UnitPoint
     let startEditing: Bool
     let close: () -> Void
     let rename: (String) -> Void
-    let takeOut: (String) -> Void
     let tile: (LCHomeItem<LCAppModel>, CGFloat, @escaping (Int) -> Void) -> Tile
     @State private var page = 0
     @State private var draft = ""
@@ -131,7 +147,6 @@ struct LCHomeFolderPanel<Tile: View>: View {
     @State private var appeared = false
     @FocusState private var focus: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         GeometryReader { proxy in
@@ -143,18 +158,19 @@ struct LCHomeFolderPanel<Tile: View>: View {
                     folderPages(metrics)
                         .offset(y: metrics.top)
                     title(metrics)
+                        .opacity(appeared ? 1 : 0)
                         .offset(y: metrics.titleY - metrics.titleHeight / 2)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .scaleEffect(appeared || reduceMotion ? 1 : 0.52, anchor: anchor)
-                .opacity(appeared ? 1 : 0)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .onAppear {
-                withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.9)) { appeared = true }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15).delay(0.13)) { appeared = true }
                 if startEditing { edit() }
             }
         }
+        .onChange(of: drag.editing) { if !$0 { commitName() } }
+        .onReceive(drag.flow.$lifted) { if $0 != nil { commitName() } }
         .onChange(of: focus) { focused in
             if !focused && editing { commitName() }
         }
@@ -163,14 +179,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
     }
 
     private var backdrop: some View {
-        ZStack {
-            if reduceTransparency {
-                Color(white: 0.16)
-            } else {
-                Rectangle().fill(.ultraThinMaterial)
-                Color.black.opacity(0.09)
-            }
-        }
+        Color.clear
         .ignoresSafeArea()
         .contentShape(Rectangle())
         .onTapGesture { dismissOrCommit() }
@@ -196,25 +205,6 @@ struct LCHomeFolderPanel<Tile: View>: View {
                     .disableAutocorrection(true)
                     .padding(.horizontal, max(36, h * 0.82))
                     .frame(width: w, height: h)
-                    .background {
-                        let shape = RoundedRectangle(cornerRadius: h * 0.24, style: .continuous)
-                        if style == .glass { LCHomeSurface(style: style, role: .field, shape: shape) }
-                        else { shape.fill(Color.black.opacity(0.54)) }
-                    }
-                    .overlay(alignment: .trailing) {
-                        Button {
-                            draft = ""
-                            focus = true
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: h * 0.36, weight: .semibold))
-                                .foregroundColor(.white.opacity(0.68))
-                                .frame(width: max(44, h), height: max(44, h))
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("lc.home.clear".loc)
-                    }
                     .onSubmit(commitName)
                     .onAppear { focus = true }
                     .accessibilityIdentifier("home.folder.nameField")
@@ -224,12 +214,37 @@ struct LCHomeFolderPanel<Tile: View>: View {
                         .font(font)
                         .shadow(color: .black.opacity(0.55), radius: 5, y: 1)
                         .lineLimit(1).minimumScaleFactor(0.56)
+                        .padding(.horizontal, drag.editing ? 36 : 0)
                         .frame(width: w, height: h)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(LCHomeFolderText.rename)
                 .accessibilityIdentifier("home.folder.title")
+            }
+        }
+        .background {
+            if drag.editing || editing {
+                let shape = RoundedRectangle(cornerRadius: h * 0.24, style: .continuous)
+                if style == .glass { LCHomeSurface(style: style, role: .field, shape: shape) }
+                else { shape.fill(Color.black.opacity(0.54)) }
+            }
+        }
+        .overlay(alignment: .trailing) {
+            if drag.editing || editing {
+                Button {
+                    if !editing { edit() }
+                    draft = ""
+                    focus = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: h * 0.36, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.68))
+                        .frame(width: max(44, h), height: max(44, h))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("lc.home.clear".loc)
             }
         }
         .foregroundColor(.white)
@@ -251,7 +266,9 @@ struct LCHomeFolderPanel<Tile: View>: View {
                 .padding(.horizontal, m.horizontalPadding)
                 .padding(.top, m.verticalPadding)
                 .frame(width: m.width, height: m.height, alignment: .top)
-                .background(LCHomeDropArea(drag: drag, zone: .folder(folder.id), last: items.last?.id))
+                .background(LCHomeDropArea(drag: drag, zone: .folder(folder.id),
+                    slots: LCHomeSlots(ids: items.map(\.id), columns: m.columns, rowHeight: m.rowHeight,
+                                       side: m.side, inset: m.horizontalPadding, top: m.verticalPadding, page: i)))
                 .tag(i)
             }
         }
@@ -285,25 +302,10 @@ struct LCHomeFolderPanel<Tile: View>: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .overlay(alignment: .top) {
-            if editing {
-                Button {
-                    commitName()
-                    takeOut(item.id)
-                } label: {
-                    Image(systemName: "minus").font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.black).frame(width: 23, height: 23)
-                        .background(Color(white: 0.78), in: Circle())
-                        .frame(width: 44, height: 44).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .offset(x: -metrics.side * 0.44, y: -20)
-                .accessibilityLabel(LCHomeFolderText.remove + ", " + item.model.homeName)
-            }
-        }
     }
 
     private func edit() {
+        drag.setEditing(true)
         draft = folder.name
         editing = true
     }

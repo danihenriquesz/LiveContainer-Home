@@ -51,6 +51,11 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         if let homeIcon {
             homeIcon.addTarget(self, action: #selector(runButtonTapped), for: .touchUpInside)
             homeIcon.actions = { [weak self] in self?.makeContextMenu() }
+            // The edit badge goes through the same confirmation(s) as the menu.
+            homeIcon.requestRemoval = { [weak self] in
+                guard let self, !self.configuration.model.uiIsShared else { return }
+                Task { await self.uninstall() }
+            }
             refreshView()
             return
         }
@@ -106,6 +111,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
     }
 
     @objc private func runButtonTapped() {
+        guard homeIcon?.site?.owner.editing != true else { return }
         if #available(iOS 16.0, *),
            let currentDataFolder = configuration.model.uiSelectedContainer?.folderName,
            MultitaskManager.isUsing(container: currentDataFolder) {

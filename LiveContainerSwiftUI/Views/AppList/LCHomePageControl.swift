@@ -199,6 +199,7 @@ struct LCHomePageControl: View {
     let plan: LCHomePages
     let style: LCHomeLauncherStyle
     let darkInk: Bool
+    let editing: Bool
     @ObservedObject var activity: LCHomePageActivity
     @ObservedObject var selection: LCHomeSelection
     private var page: Int {
@@ -215,7 +216,7 @@ struct LCHomePageControl: View {
 
     var body: some View {
         let moving = activity.engaged && !reduceMotion
-        let showing = activity.dots && plan.count > 1
+        let showing = editing || (activity.dots && plan.count > 1)
         let ink = darkInk ? Color(white: 0.15) : Color.white
         let highlighted = min(activity.preview ?? current, plan.count - 1)
         let spring: Animation? = reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.81)
@@ -234,7 +235,7 @@ struct LCHomePageControl: View {
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.17), value: showing)
         .padding(.horizontal, style == .glass ? 9 : 12)
-        .frame(minWidth: 78, minHeight: 30)
+        .frame(minWidth: style == .glass ? 84 : 78, minHeight: style == .glass ? 32 : 30)
         .background {
             LCHomeSurface(style: style, role: .indicator, shape: Capsule(), darkInk: darkInk,
                           lean: moving ? activity.offset / 17 : 0)

@@ -6,7 +6,7 @@ Uma versão independente do [LiveContainer](https://github.com/LiveContainer/Liv
 
 Toca em **Pesquisar** para iniciar uma pesquisa. Ao deslizar entre páginas, a lupa e o texto dão lugar aos pontos. A página atual fica realçada. Após uma pausa, a pesquisa volta a aparecer. Também podes arrastar a barra para a direita ou para a esquerda para percorrer várias páginas com um só gesto. Ao soltar, ficas na página escolhida. Com uma única página, a pesquisa continua disponível.
 
-Em **Personalizar → Estilo do ecrã principal**, escolhe **iOS 18** (predefinido) ou **iOS 26/27**. A pré-visualização acompanha o estilo e o fundo escolhidos. No estilo 26/27, a Dock e a barra usam o fundo escolhido para simular vidro. O efeito de refração usa Metal a partir do iOS 17 e combina-se com Liquid Glass a partir do iOS 26. Em iOS 15 e 16 o efeito é mais simples. A barra respeita Reduzir movimento e Reduzir transparência. Com VoiceOver, usa os gestos de ajuste para mudar de página e o duplo toque para pesquisar.
+Em **Personalizar → Estilo do ecrã principal**, escolhe **iOS 18** (predefinido) ou **iOS 26/27**. A pré-visualização acompanha o estilo e o fundo escolhidos. No estilo 26/27, a Dock e a barra usam o fundo escolhido para simular vidro. A partir do iOS 17, uma passagem Metal curva os detalhes da fotografia junto aos bordos e mantém o centro nítido. A barra e a Dock não voltam a desfocar a imagem já processada. As pastas usam Liquid Glass nos sistemas compatíveis. Em iOS 15 e 16 o efeito é mais simples. A barra respeita Reduzir movimento e Reduzir transparência. Com VoiceOver, usa os gestos de ajuste para mudar de página e o duplo toque para pesquisar.
 
 Em **Personalizar**, toca em qualquer ponto da miniatura de um fundo para o selecionar. Podes alternar entre as quatro cores e a fotografia guardada. A fotografia continua disponível até a substituíres ou removeres. Ao regressares à app, o Launcher mantém a fotografia selecionada. Se o processo reiniciar ou se o iOS precisar de libertar memória, o Launcher apresenta uma pré-visualização da mesma fotografia enquanto prepara a imagem completa. As fotografias guardadas nas versões anteriores continuam a funcionar.
 
@@ -30,15 +30,21 @@ Apenas o LiveContainer guarda estas preferências. O índice e as imagens reduzi
 
 Abre **Personalizar → LiveContainer no ecrã principal** ou procura a mesma opção nas **Definições**. Escolhe **Predefinido**, **Azul clássico** ou **Grafite**. O iOS confirma a alteração do ícone. A lista depende dos ícones disponíveis na instalação. O nome do pacote instalado mantém-se. Para teres um nome e uma imagem à tua escolha no ecrã principal, toca em **Criar na app Atalhos**, adiciona **Abrir app**, escolhe LiveContainer e, nos detalhes, usa **Ecrã principal**. Personaliza o nome e a imagem do atalho e toca em **Adicionar**.
 
+## Editar o ecrã principal
+
+Mantém o dedo numa zona vazia durante cerca de meio segundo. Os ícones começam a oscilar e a pesquisa dá lugar aos pontos das páginas. Para terminar, toca em **Concluído** ou numa zona vazia da grelha. A opção **Reduzir movimento** mantém os controlos de edição sem a oscilação.
+
+Na grelha, **−** pede confirmação para desinstalar uma app local ou para desagrupar uma pasta. Dentro de uma pasta, **−** devolve a app à grelha. Na Dock, **−** apenas desafixa o ícone. Os atalhos fixos e as apps partilhadas na grelha não têm botão de desinstalação.
+
 ## Começar
 
 1. Os ícones **+ Adicionar app** e **… Mais opções** ficam no fim da última página, depois das apps e das pastas. Toca em **+** para escolher um ficheiro IPA, usar uma ligação ou abrir **Fontes**. A instância secundária mantém apenas **…**.
 2. Toca no ícone de uma app para a abrir. Desliza para mudar de página. Toca na barra acima da Dock para pesquisar. Ao cancelar a pesquisa regressas à página anterior.
 3. Mantém o dedo sobre o ícone e levanta-o sem arrastar para abrir o menu de contentores, multitarefa, definições e remoção.
 4. Para criar uma pasta, mantém premida uma app e arrasta-a até ao centro de outra. Larga quando o ícone de destino aumentar de tamanho. Larga no centro de uma pasta para adicionar a app.
-5. Para mover uma app ou uma pasta inteira, arrasta-a para a margem de outro ícone. A linha branca mostra onde vai ficar. Uma pasta também pode ocupar o lugar de outro ícone. Mantém o dedo junto à margem do ecrã para mudar de página.
+5. Para mover uma app ou uma pasta inteira, arrasta-a para a margem de outro ícone. Os outros ícones afastam-se para abrir espaço enquanto arrastas. A ordem é guardada quando largas o dedo. Uma pasta também pode ocupar o lugar de outro ícone. Mantém o dedo junto à margem do ecrã para mudar de página.
 6. Toca na pasta para a abrir. Desliza entre as páginas e toca no fundo desfocado para sair. Toca no nome para editar e confirma no teclado. O **×** limpa o texto. Um nome vazio mantém o título anterior.
-7. Arrasta uma app para fora da pasta, escolhe **Retirar da pasta** no menu da app ou toca em **−** durante a edição do nome. A pasta desaparece quando só fica uma app. Os contentores e os dados ficam onde estavam.
+7. Arrasta uma app para fora da pasta e espera um instante sem levantar o dedo para escolher o destino. Também podes escolher **Retirar da pasta** no menu da app ou tocar em **−** no modo de edição. A pasta desaparece quando só fica uma app. Os contentores e os dados ficam onde estavam.
 8. Mantém uma pasta premida sem arrastar para a renomear, fixar na Dock ou desagrupar. Em **… → Personalizar**, escolhe um fundo, ajusta a luminosidade ou muda o tamanho dos ícones. Alterar a ordenação em **… → Organizar apps** substitui a ordem manual da grelha.
 
 A Dock aceita até quatro ícones de apps ou pastas e mantém os nomes acessíveis ao VoiceOver. Os menus **+** e **…** acompanham o fim da grelha quando instalas ou moves apps. Não podem ser arrastados, fixados ou incluídos em pastas. A pesquisa mostra as apps individualmente, incluindo as que estão em pastas. Volta à grelha para as arrastar. Os atalhos que dão lugar às apps continuam disponíveis em **…**. A pesquisa também encontra as apps da Dock. As apps ocultas continuam na **Lista completa de apps**, com a autenticação e os gestos originais. Toca na casa na barra superior para regressar ao ecrã inicial.

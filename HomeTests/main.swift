@@ -467,6 +467,59 @@ precondition(hosts.discard("main") == nil && hosts.main == "new")
 print("OK: scene reconnection, duplicate launch, independent windows, stale discard")
 
 // Move entire folders, insert apps into gaps and move members across pages.
+// Model the visible hole independently of animation and view recycling.
+do {
+    let ids = (0..<13).map { "app\($0)" }
+    let slots = LCHomeSlots(ids: ids, columns: 4, rowHeight: 103, side: 62, inset: 20,
+                            top: 14, suffix: ["add", "more"])
+    let rect = CGRect(x: 0, y: 58, width: 400, height: 575)
+    var checks = 0
+    for source in ids {
+        for target in ids where source != target {
+            for edge: LCHomeEdge in [.before, .at, .after] {
+                let shown = slots.inserting(source, near: target, edge: edge, fromEarlierPage: false)
+                var placement = LCHomePlacement(visible: Set(ids), savedFolders: "[]", savedPins: "[]")
+                placement.drop(source, action: .move(.grid, target, edge), roots: ids,
+                               showDock: true, defaultName: "Unused")
+                precondition(shown == placement.order && shown.count == ids.count && Set(shown) == Set(ids))
+                for rtl in [true, false] {
+                    let shifts = slots.offsets(for: shown, source: source, in: rect, rtl: rtl)
+                    precondition(shifts[source] == nil && shifts["add"] == nil && shifts["more"] == nil)
+                    for (i, id) in ids.enumerated() where id != source {
+                        let shift = shifts[id] ?? .zero
+                        let start = slots.frame(i, in: rect, rtl: rtl)
+                        let end = slots.frame(shown.firstIndex(of: id)!, in: rect, rtl: rtl)
+                        precondition(start.offsetBy(dx: shift.width, dy: shift.height) == end)
+                    }
+                    checks += 1
+                }
+            }
+        }
+    }
+    precondition(slots.inserting("previous", near: ids[4], edge: .at, fromEarlierPage: true)[4] == "previous")
+    var state = LCHomePlacement(visible: Set(ids), savedFolders: "[]", savedPins: "[]")
+    state.group(ids[1], onto: ids[0], defaultName: "A")
+    state.group(ids[3], onto: ids[2], defaultName: "B")
+    let a = state.folders[0].id, b = state.folders[1].id
+    let roots = [a,b] + Array(ids.dropFirst(4))
+    let original = state
+    state.drop(ids[0], action: .group(a), roots: roots, showDock: true, defaultName: "")
+    precondition(state == original)
+    state.drop(ids[0], action: .move(.grid, ids[6], .after), roots: roots, showDock: true, defaultName: "")
+    precondition(Array(state.order.prefix(6)) == [ids[1], b, ids[4], ids[5], ids[6], ids[0]])
+    precondition(state.folders.count == 1 && state.containing(ids[0]) == nil)
+    state = original
+    state.drop(ids[1], action: .group(b), roots: roots, showDock: true, defaultName: "")
+    precondition(state.folders.count == 1 && state.folders[0].members == [ids[2], ids[3], ids[1]])
+    precondition(state.order == [ids[0], b] + Array(ids.dropFirst(4)))
+    state = original
+    for id in ids[5..<9] { state.togglePin(id) }
+    let full = state
+    state.drop(ids[1], action: .move(.dock, ids[5], .before), roots: roots, showDock: true, defaultName: "")
+    precondition(state == full)
+    print("OK: \(checks) live reorder projections, folder extraction, regrouping and full Dock")
+}
+
 let allIDs = (0..<48).map { "local/test-\($0)" }
 func homeBoard(_ state: LCHomeSavedLayout, showDock: Bool = true) -> LCHomeContent<String> {
     LCHomeContent(allIDs, layout: state, query: "", searching: false, showDock: showDock,

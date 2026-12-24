@@ -508,6 +508,77 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(identifier: "home.folder").count, 2)
     }
 
+    func testEmptySpaceEditing() {
+        start(["-one", "-glass"])
+        let blank = app.coordinate(withNormalizedOffset: CGVector(dx: 0.53, dy: 0.59))
+        let done = control("done")
+        let badge = control("minus.local/sample2")
+        let origin = tile(2).frame
+        XCTAssertFalse(badge.exists)
+        blank.press(forDuration: 0.8)
+        XCTAssertTrue(done.waitForExistence(timeout: 4))
+        XCTAssertTrue(badge.waitForExistence(timeout: 4))
+        XCTAssertTrue(control("minus.folder/test").exists)
+        XCTAssertEqual(tile(2).frame.midY, origin.midY, accuracy: 2)
+        picture("Editing")
+        center(done).tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 4))
+        XCTAssertFalse(badge.exists)
+        blank.press(forDuration: 0.8)
+        XCTAssertTrue(done.waitForExistence(timeout: 4))
+        blank.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 4))
+        XCTAssertEqual(tile(2).frame.midX, origin.midX, accuracy: 2)
+    }
+
+    func testLiveVacancy() {
+        start(["-one", "-probe", "-reflow"])
+        let old = tile(2).frame
+        let end = tile(4).frame
+        let after = center(tile(4)).withOffset(CGVector(dx: end.width * 0.46, dy: 0))
+        center(tile(2)).press(forDuration: 0.65, thenDragTo: after, withVelocity: .slow, thenHoldForDuration: 0.4)
+        XCTAssertTrue(control("done").waitForExistence(timeout: 4))
+        let value = app.descendants(matching: .any)["motion.probe"].firstMatch.value as? String
+        XCTAssertGreaterThanOrEqual(Int(value ?? "") ?? 0, 2)
+        XCTAssertEqual(tile(3).frame.midX, old.midX, accuracy: 2)
+        XCTAssertEqual(tile(2).frame.midX, end.midX, accuracy: 2)
+        center(control("done")).tap()
+        app.terminate()
+        start(["-restore", "-one"])
+        XCTAssertEqual(tile(3).frame.midX, old.midX, accuracy: 2)
+        XCTAssertEqual(tile(2).frame.midX, end.midX, accuracy: 2)
+    }
+
+    func testEditInsideFolder() {
+        start(["-one"])
+        folder.tap()
+        XCTAssertTrue(tile(0).waitForExistence(timeout: 5))
+        let blank = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+        blank.press(forDuration: 0.8)
+        let badge = control("minus.local/sample1")
+        XCTAssertTrue(badge.waitForExistence(timeout: 4))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        picture("FolderEditing")
+        center(badge).tap()
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        XCTAssertFalse(folder.exists)
+        XCTAssertTrue(tile(1).isHittable && tile(0).isHittable)
+    }
+
+    func testPullOutAndPlace() {
+        start(["-one", "-glass"])
+        let last = tile(4).frame
+        let destination = center(tile(4)).withOffset(CGVector(dx: last.width * 0.45, dy: 0))
+        folder.tap()
+        XCTAssertTrue(tile(0).waitForExistence(timeout: 5))
+        center(tile(0)).press(forDuration: 0.65, thenDragTo: destination, withVelocity: .slow, thenHoldForDuration: 0.65)
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        XCTAssertFalse(folder.exists)
+        XCTAssertTrue(tile(0).isHittable && tile(1).isHittable)
+        XCTAssertGreaterThan(tile(0).frame.midY, tile(4).frame.midY)
+        picture("Extracted")
+    }
+
     func testStationaryMenu() {
         start()
         center(tile(2)).press(forDuration: 0.7)

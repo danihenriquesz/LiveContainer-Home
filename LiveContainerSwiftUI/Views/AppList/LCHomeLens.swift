@@ -53,14 +53,14 @@ private struct LCHomeTransmission: View {
                 canvas.wallpaper.paint(in: &context, size: canvas.frame.size)
             }
             .frame(width: size.width + 2 * margin, height: size.height + 2 * margin)
-            .blur(radius: dock ? 2.45 : 1.0, opaque: true)
-            .saturation(dock ? 1.24 : 1.10)
+            .blur(radius: dock ? 1.06 : 0.74, opaque: true)
+            .saturation(dock ? 1.04 : 1.015)
             Group {
                 if #available(iOS 17.0, *), Self.hasShader {
                     let lens = ShaderFunction(library: .bundle(Self.bundle), name: "lcHomeLens")
                     region.distortionEffect(Shader(function: lens, arguments: [
                         .float2(Float(size.width), Float(size.height)), .float(dock ? 1 : 0), .float(Float(lean))
-                    ]), maxSampleOffset: CGSize(width: 10, height: 10))
+                    ]), maxSampleOffset: CGSize(width: 38, height: 38))
                 } else {
                     region.scaleEffect(dock ? 1.03 : 1.07)
                 }
@@ -78,17 +78,10 @@ struct LCHomeLens<S: InsettableShape>: View {
     var lean: CGFloat = 0
     @Environment(\.homeGlassCanvas) private var canvas
 
-    private var native: Bool {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) { return true }
-        #endif
-        return false
-    }
-
     private var tint: Color {
         if contrast { return darkInk ? .white.opacity(0.52) : .black.opacity(0.42) }
-        if darkInk { return .black.opacity(native ? 0.06 : 0.105) }
-        return .white.opacity((dock ? 0.165 : 0.185) - (native ? 0.045 : 0))
+        if darkInk { return .black.opacity(dock ? 0.085 : 0.10) }
+        return .white.opacity(dock ? 0.225 : 0.215)
     }
 
     // Opposite specular arcs with a darker side wall. The two highlights
@@ -111,21 +104,26 @@ struct LCHomeLens<S: InsettableShape>: View {
             shape.fill(.black.opacity(0.14))
                 .shadow(color: .black.opacity(0.30), radius: dock ? 6 : 2, y: dock ? 3 : 1)
             if let canvas {
+                // Sample and refract exactly once. Applying system glass again
+                // would blur the transmitted detail and bend both edges twice.
                 LCHomeTransmission(canvas: canvas, dock: dock, lean: lean).clipShape(shape)
             } else {
+                #if compiler(>=6.2)
+                if #available(iOS 26.0, *) {
+                    Color.clear.glassEffect(.clear, in: shape)
+                        .environment(\.colorScheme, darkInk ? .light : .dark)
+                } else {
+                    shape.fill(.ultraThinMaterial)
+                }
+                #else
                 shape.fill(.ultraThinMaterial)
+                #endif
             }
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                Color.clear.glassEffect(.clear, in: shape)
-                    .environment(\.colorScheme, darkInk ? .light : .dark)
-            }
-            #endif
             shape.fill(tint)
             // A soft reflection just inside the rim and a fine dark boundary
             // outside it keep a curved edge on solid and bright wallpapers.
-            shape.strokeBorder(glint, lineWidth: dock ? 3.6 : 2)
-                .blur(radius: dock ? 2.8 : 1.4).opacity(0.23).clipShape(shape)
+            shape.strokeBorder(glint, lineWidth: dock ? 3.2 : 2)
+                .blur(radius: dock ? 2.1 : 1.2).opacity(0.22).clipShape(shape)
             shape.strokeBorder(.black.opacity(darkInk ? 0.42 : 0.32), lineWidth: 0.48)
             shape.inset(by: 0.40).stroke(glint, lineWidth: contrast ? 1.2 : 0.63)
         }

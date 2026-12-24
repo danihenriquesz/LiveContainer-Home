@@ -1,6 +1,7 @@
 // Standalone UI test host. It compiles the production launcher, gestures,
 // folder layout and controls. No guest executable or extension is installed.
 import SwiftUI
+import Combine
 import UIKit
 
 extension String {
@@ -85,6 +86,10 @@ struct LCAppBanner: UIViewRepresentable {
     let homePin: LCHomePin
     @ObservedObject private var looks = LCHomeLooks.shared
 
+    final class Coordinator {
+        var observation: AnyCancellable?
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> LCHomeIcon {
         let icon = LCHomeIcon(frame: .zero)
         return icon
@@ -96,6 +101,15 @@ struct LCAppBanner: UIViewRepresentable {
                 UIAction(title: LCHomeLookText.edit) { _ in delegate.edit(appModel) }
             ])
         }
+        if CommandLine.arguments.contains("-reflow"), appModel.index == 2,
+           context.coordinator.observation == nil, let owner = homePin.site?.owner {
+            context.coordinator.observation = owner.flow.$offsets.sink { [weak owner] offsets in
+                if owner?.isDragging == true && owner?.flow.lifted != nil &&
+                    UserDefaults.standard.string(forKey: "LCHomeOrder.v1") == nil {
+                    MotionProbe.displaced = max(MotionProbe.displaced, offsets.count)
+                }
+            }
+        }
         icon.site = homePin.site
         icon.update(model: appModel, dark: false, multitask: false)
         icon.accessibilityIdentifier = "tile\(appModel.index)"
@@ -105,6 +119,7 @@ struct LCAppBanner: UIViewRepresentable {
 // Inspect work on the gesture path without publishing SwiftUI state. Query
 // from XCUITest after the page settles, never during a frame.
 private struct MotionProbe: UIViewRepresentable {
+    static var displaced = 0
     final class Counter: UILabel {
         private var moves = 0
         private var coasts = 0
@@ -127,7 +142,10 @@ private struct MotionProbe: UIViewRepresentable {
             }
         }
         override var accessibilityValue: String? {
-            get { "\(LCAppSortManager.reads)/\(moves)/\(coasts)" }
+            get {
+                if CommandLine.arguments.contains("-reflow") { return String(MotionProbe.displaced) }
+                return "\(LCAppSortManager.reads)/\(moves)/\(coasts)"
+            }
             set { }
         }
     }

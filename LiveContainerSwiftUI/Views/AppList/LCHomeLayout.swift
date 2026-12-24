@@ -221,6 +221,45 @@ enum LCHomeDrop: Equatable {
     }
 }
 
+// This is the unanimated grid. Hit tests must never chase a moving view.
+// The same insertion rule drives both the live vacancy and the saved order.
+struct LCHomeSlots {
+    let ids: [String]
+    let columns: Int
+    let rowHeight: CGFloat
+    let side: CGFloat
+    let inset: CGFloat
+    var top: CGFloat = 0
+    var page: Int = 0
+    var suffix: [String] = []
+
+    func frame(_ index: Int, in rect: CGRect, rtl: Bool) -> CGRect {
+        let step = (rect.width - 2 * inset) / CGFloat(columns)
+        let x = inset + (CGFloat(index % columns) + 0.5) * step
+        let y = top + CGFloat(index / columns) * rowHeight
+        return CGRect(x: (rtl ? rect.maxX - x : rect.minX + x) - side / 2,
+                      y: rect.minY + y, width: side, height: side)
+    }
+
+    func inserting(_ source: String, near target: String?, edge: LCHomeEdge, fromEarlierPage: Bool) -> [String] {
+        let items = fromEarlierPage ? [source] + ids : ids
+        let result = LCHomePlacement.inserting(source, into: items, near: target, edge: edge)
+        return Array(result.dropFirst(fromEarlierPage ? 1 : 0))
+    }
+
+    func offsets(for order: [String], source: String, in rect: CGRect, rtl: Bool) -> [String: CGSize] {
+        var result: [String: CGSize] = [:]
+        let current = ids + suffix
+        for (i, id) in (order + suffix).enumerated() where id != source {
+            guard let j = current.firstIndex(of: id), i != j else { continue }
+            let a = frame(j, in: rect, rtl: rtl)
+            let b = frame(i, in: rect, rtl: rtl)
+            result[id] = CGSize(width: b.midX - a.midX, height: b.midY - a.midY)
+        }
+        return result
+    }
+}
+
 // Decode once per load. A single value is published per completed gesture.
 struct LCHomeSavedLayout: Equatable {
     var folders: [LCHomeFolder]
@@ -336,7 +375,7 @@ struct LCHomePlacement: Equatable {
         }
     }
 
-    private static func inserting(_ source: String, into ids: [String], near target: String?, edge: LCHomeEdge) -> [String] {
+    static func inserting(_ source: String, into ids: [String], near target: String?, edge: LCHomeEdge) -> [String] {
         guard target != source else { return ids }
         var result = ids.filter { $0 != source }
         if let target {
@@ -369,6 +408,43 @@ struct LCHomePlacement: Equatable {
         case .dock:
             guard showDock, roots.contains(source), pins.contains(source) || pins.count < LCHomeDock.limit else { return }
             pins = Self.inserting(source, into: pins, near: target, edge: edge)
+        }
+    }
+
+    // A drag out of a folder remains a preview until release. Save the
+    // extraction and the destination together, including a collapsing pair.
+    mutating func drop(_ source: String, action: LCHomeDrop, roots: [String],
+                       showDock: Bool, defaultName: String) {
+        let parent = containing(source)
+        var grid = roots
+        var destination = action
+        if let parent {
+            switch action {
+            case .move(.folder, _, _): break
+            case .group(let id) where id == parent.id: return
+            case .move(.dock, _, _) where !showDock || pins.count >= LCHomeDock.limit: return
+            case .takeOut(let id) where id != parent.id: return
+            default:
+                guard roots.contains(parent.id) else { return }
+                if case .move(_, let id?, _) = action, !roots.contains(id) { return }
+                if case .group(let id) = action, !roots.contains(id) { return }
+                order = roots
+                takeOut(source)
+                grid = order
+                if case .move(let zone, let id, let edge) = action, id == parent.id, parent.members.count == 2,
+                   let remaining = parent.members.first(where: { $0 != source }) {
+                    destination = .move(zone, remaining, edge)
+                }
+            }
+        }
+        switch destination {
+        case .group(let target):
+            guard grid.contains(target), grid.contains(source) else { return }
+            order = grid
+            group(source, onto: target, defaultName: defaultName)
+        case .move(let zone, let target, let edge):
+            move(source, to: zone, near: target, edge: edge, roots: grid, showDock: showDock)
+        case .takeOut: break
         }
     }
 

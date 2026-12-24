@@ -3,8 +3,8 @@
 using namespace metal;
 
 // Input is a crop of the actual Home wallpaper with a 12 pt guard band.
-// The optical axis stays fixed as the user drags the page control. Only
-// wallpaper samples move, never the glyphs, icons or touch coordinates.
+// Only the bar tilt changes during scrubbing. Foreground
+// glyphs, icons and touch coordinates never enter the optical pass.
 [[ stitchable ]] float2 lcHomeLens(float2 position, float2 size, float dock, float lean) {
     float2 extent = 0.5f * size;
     float2 p = position - extent - 12.0f;
@@ -13,11 +13,14 @@ using namespace metal;
     float2 corner = max(q, 0.0f);
     float distance = radius - length(corner) - min(max(q.x, q.y), 0.0f);
     float2 normal = sign(p) * corner / max(length(corner), 0.001f);
-    float rim = 1.0f - smoothstep(0.0f, mix(6.5f, 14.0f, dock), distance);
-    float bend = rim * mix(5.2f, 9.0f, dock);
-    // Flat central glass magnifies gently. The rolled edge reverses the
-    // displacement and catches detail just outside the original bounds.
-    float2 shift = -p * mix(0.065f, 0.028f, dock) + normal * bend;
-    shift.x += lean * (1.4f + 1.6f * rim);
-    return position + clamp(shift, -10.0f, 10.0f);
+    // A convex edge reads *inward*. The optical path changes fastest at
+    // the bevel, then relaxes into a nearly flat center. This folds contours
+    // back at the rim instead of smearing them over the underlying wallpaper.
+    float depth = max(distance, 0.0f) / max(extent.y, 1.0f);
+    float rim = exp(-depth * (5.0f + 9.0f * depth));
+    float reach = min(extent.y * mix(0.52f, 0.67f, dock), 36.0f);
+    float2 shift = -normal * (reach * rim);
+    shift -= p * mix(0.032f, 0.012f, dock);
+    shift.x += lean * (1.1f + 1.8f * rim);
+    return position + clamp(shift, -38.0f, 38.0f);
 }
