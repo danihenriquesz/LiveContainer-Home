@@ -4,7 +4,7 @@ workflows:
     instance_type: mac_mini_m2
     max_build_duration: 15
     environment:
-      xcode: "27.2"
+      xcode: "26.3"
     scripts:
       - name: Fetch the pinned dependency
         script: git submodule update --init --recursive
