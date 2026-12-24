@@ -65,9 +65,9 @@ xcrun simctl terminate "$phone" "$bundle" || true
 # Default runs still exercise the entire launcher test suite.
 case "${HOME_TEST_SCOPE:-}" in
     coast) tests=(FlickAndReturn FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe
-                  PhotoPageRoundTrip DropOnLastCommand StationaryMenu) ;;
+                  PhotoResume PhotoPageRoundTrip DropOnLastCommand StationaryMenu) ;;
     motion) tests=(BarScrubbing FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe
-                   GlassTransmission PhotoPageRoundTrip PresetAfterPhoto DropOnLastCommand FlickAndReturn) ;;
+                   GlassTransmission PhotoResume PhotoPageRoundTrip PresetAfterPhoto DropOnLastCommand FlickAndReturn) ;;
     *) tests=() ;;
 esac
 if [[ "${HOME_TEST_SCOPE:-}" == motion || "${HOME_TEST_SCOPE:-}" == coast ]]; then

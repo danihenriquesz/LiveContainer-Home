@@ -180,8 +180,8 @@ private func checkCoasting() {
                     precondition((0..<count).contains(end) && abs(end - page) <= 1)
                     let distance = CGFloat(end) - position
                     let curve = LCHomeCoast(distance: distance, velocity: speed)
-                    precondition((0.13...0.44).contains(curve.duration))
-                    precondition(curve.x1 > 0 && curve.x1 < 0.34 && (0...1).contains(curve.y1))
+                    precondition((0.105...0.350).contains(curve.duration))
+                    precondition(curve.x1 > 0 && curve.x1 < curve.x2 && curve.x2 < 1 && (0...1).contains(curve.y1))
                     if abs(distance) >= 0.01 && speed * distance > 0 {
                         let slope = Double(curve.y1 / curve.x1)
                         precondition(abs(slope - min(16, Double(speed / distance) * curve.duration)) < 0.0001)
@@ -191,6 +191,37 @@ private func checkCoasting() {
             }
         }
     }
+    // Invert the cubic by distance. The recording doesn't show finger lift,
+    // so compare visible positions on the grid, not the entire touch time.
+    func elapsed(_ curve: LCHomeCoast, fraction: Double) -> Double {
+        func cubic(_ t: Double, _ a: Double, _ b: Double) -> Double {
+            let u = 1 - t
+            return 3 * u * u * t * a + 3 * u * t * t * b + t * t * t
+        }
+        var lo = 0.0, hi = 1.0
+        for _ in 0..<32 {
+            let t = (lo + hi) / 2
+            if cubic(t, Double(curve.y1), 1) < fraction { lo = t } else { hi = t }
+        }
+        return curve.duration * cubic(hi, Double(curve.x1), Double(curve.x2))
+    }
+    let turns: [(Double, Double)] = [(0.50, 2.7), (0.54, 3.8), (0.65, 3.4), (0.70, 3.8),
+                                     (0.77, 4), (0.82, 3.2), (0.85, 5.5), (0.90, 7)]
+    for (remaining, speed) in turns {
+        for sign in [-1.0, 1.0] {
+            let curve = LCHomeCoast(distance: CGFloat(sign * remaining), velocity: CGFloat(sign * speed))
+            let halfway = elapsed(curve, fraction: 1 - 0.50 / remaining)
+            for (travel, reference) in [(0.80, 0.070), (0.90, 0.110), (0.95, 0.143), (0.99, 0.193)] {
+                let end = elapsed(curve, fraction: 1 - (1 - travel) / remaining)
+                precondition(abs(end - halfway - reference) < 0.012)
+                for hz in [60.0, 90.0, 120.0] {
+                    let sampled = (ceil(end * hz) - ceil(halfway * hz)) / hz
+                    precondition(abs(sampled - reference) < 0.012 + 1 / hz)
+                }
+            }
+        }
+    }
+    print("OK: 16 page turns at four checkpoints, sampled at 60, 90 and 120 Hz")
     for maximum in [60, 80, 90, 120, 144] {
         for active in [true, false] {
             for low in [true, false] {

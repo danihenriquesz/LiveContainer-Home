@@ -280,6 +280,12 @@ struct LauncherFixture: App {
                     let curve = LCHomeCoast(distance: 0.7, velocity: 2.1)
                     for hz in [80, 120] {
                         let move = LCHomeTrackController.animation(curve: curve, from: -120, to: -400, peak: hz)
+                        var point = [Float](repeating: 0, count: 2)
+                        move.timingFunction?.getControlPoint(at: 2, values: &point)
+                        guard move.duration == curve.duration, abs(point[0] - curve.x2) < 0.0001, point[1] == 1 else {
+                            linkResult = "Wrong release duration or control points"
+                            return
+                        }
                         let range = move.preferredFrameRateRange
                         guard range.maximum == Float(hz), range.minimum == Float(hz), range.preferred == Float(hz) else {
                             linkResult = "Wrong animation rate"
@@ -299,29 +305,80 @@ struct LauncherFixture: App {
         }
     }
 
+    // Test the production store before SwiftUI gets an opportunity to start
+    // its asynchronous task. Use only the disposable host's legacy JPEG.
+    @MainActor private func checkPhoto() async -> String {
+        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let url = support.appendingPathComponent("LCHomeWallpaper.jpg")
+        guard let data = try? Data(contentsOf: url), let source = UIImage(data: data) else { return "No fixture" }
+        let store = LCHomePhotoStore()
+        guard let first = store.image, first.size.height <= 384, first.size.height > 0 else { return "No first frame" }
+        let light = store.brightness
+        let aspect = first.size.width / first.size.height
+        guard abs(aspect - source.size.width / source.size.height) < 0.01 else { return "Preview crop" }
+        await store.loadIfNeeded()
+        guard let full = store.image, full.size == source.size, full.size.height > first.size.height,
+              abs(light - store.brightness) < 0.04 else { return "Full image or contrast mismatch" }
+        await store.loadIfNeeded()
+        guard store.image === full else { return "Decoded again on resume" }
+        store.reduceMemory()
+        guard store.image === first else { return "Preview discarded" }
+        do {
+            try FileManager.default.removeItem(at: url)
+            await store.loadIfNeeded()
+            guard store.image === first else { return "Read failure flashed a preset" }
+            try data.write(to: url, options: .atomic)
+            await store.loadIfNeeded()
+            guard store.image?.size == source.size else { return "Failed to recover" }
+            UserDefaults.standard.set("forest", forKey: "LCHomeTheme")
+            let preset = LCHomePhotoStore()
+            guard preset.image == nil else { return "Preset decoded the photo at startup" }
+            await preset.loadIfNeeded()
+            preset.reduceMemory()
+            guard let small = preset.image, small.size.height <= 384 else { return "No picker preview" }
+            UserDefaults.standard.set("photo", forKey: "LCHomeTheme")
+            guard store.remove(), store.image == nil, !FileManager.default.fileExists(atPath: url.path)
+                else { return "Remove kept the preview" }
+            try Data("invalid".utf8).write(to: url)
+            let broken = LCHomePhotoStore()
+            await broken.loadIfNeeded()
+            guard broken.image == nil, broken.remove() else { return "Bad JPEG" }
+        } catch { return error.localizedDescription }
+        return "OK"
+    }
+
     var body: some Scene {
         WindowGroup {
-            TabView {
-                NavigationView {
-                    LCHomeView(delegate: LCAppBannerDelegate { editing = LCHomeEditTarget($0) }, installing: false, progress: 0) { _ in }
-                        .navigationBarHidden(true)
-                        .modifier(LCHomeChrome())
-                }.navigationViewStyle(.stack)
+            if CommandLine.arguments.contains("-photoCheck") {
+                Text(linkResult).accessibilityIdentifier("photo.check")
+                    .task { linkResult = await checkPhoto() }
+            } else {
+                home
             }
-            .environmentObject(SharedModel())
-            .environmentObject(LCAppSortManager())
-            .sheet(item: $editing) { LCHomeAppEditor(target: $0) }
-            .overlay {
-                if CommandLine.arguments.contains("-frameCheck") {
-                    Text(linkResult).accessibilityIdentifier("frame.check")
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if CommandLine.arguments.contains("-probe") {
-                    MotionProbe().frame(width: 20, height: 20).allowsHitTesting(false)
-                }
-            }
-            .task { await preview() }
         }
+    }
+
+    private var home: some View {
+        TabView {
+            NavigationView {
+                LCHomeView(delegate: LCAppBannerDelegate { editing = LCHomeEditTarget($0) }, installing: false, progress: 0) { _ in }
+                    .navigationBarHidden(true)
+                    .modifier(LCHomeChrome())
+            }.navigationViewStyle(.stack)
+        }
+        .environmentObject(SharedModel())
+        .environmentObject(LCAppSortManager())
+        .sheet(item: $editing) { LCHomeAppEditor(target: $0) }
+        .overlay {
+            if CommandLine.arguments.contains("-frameCheck") {
+                Text(linkResult).accessibilityIdentifier("frame.check")
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if CommandLine.arguments.contains("-probe") {
+                MotionProbe().frame(width: 20, height: 20).allowsHitTesting(false)
+            }
+        }
+        .task { await preview() }
     }
 }

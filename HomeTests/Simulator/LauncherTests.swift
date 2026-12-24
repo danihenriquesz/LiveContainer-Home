@@ -245,6 +245,29 @@ final class LauncherTests: XCTestCase {
         picture("WallpaperRestored")
     }
 
+    func testPhotoResume() {
+        start(["-glass", "-optics", "-footer"])
+        picture("PhotoBefore")
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(folder.waitForExistence(timeout: 8))
+        picture("PhotoResume")
+        app.terminate()
+        start(["-restore", "-footer"])
+        picture("PhotoCold")
+        app.terminate()
+        app.launchArguments = ["-restore", "-photoCheck"]
+        app.launch()
+        let result = app.staticTexts["photo.check"]
+        XCTAssertTrue(result.waitForExistence(timeout: 10))
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline && result.label.hasPrefix("Waiting") {
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        XCTAssertEqual(result.label, "OK")
+    }
+
     func testPhotoPageRoundTrip() {
         start(["-glass", "-footer", "-optics", "-probe"])
         func counters() -> (reads: Int, moves: Int, coasts: Int) {

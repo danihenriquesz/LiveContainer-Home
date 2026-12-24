@@ -122,15 +122,20 @@ struct LCHomeCoast {
     let duration: TimeInterval
     let x1: Float
     let y1: Float
+    // Let most of the travel happen early, leaving a short, gentle stop.
+    // The last control point has y = 1, so terminal velocity stays zero.
+    let x2: Float = 0.28
 
     init(distance: CGFloat, velocity: CGFloat) {
         let length = min(1.5, max(0.001, abs(distance)))
         let forward = max(0, distance < 0 ? -velocity : velocity)
-        let natural = 0.145 + 0.235 * sqrt(length)
-        let seconds = forward > 0 ? max(0.13, min(natural, 2.7 * length / forward)) : natural
+        // Match the time from halfway to 95% of a typical page turn
+        // (~0.14 s), independent of how fast the display refreshes.
+        let natural = 0.080 + 0.220 * sqrt(length)
+        let seconds = max(0.105, forward > 0 ? min(natural, 2.7 * length / forward) : natural)
         duration = TimeInterval(seconds)
         let slope = min(16, forward * seconds / length)
-        let x = min(1 / CGFloat(3), 0.94 / max(0.01, slope))
+        let x = min(0.11, 0.94 / max(0.01, slope))
         x1 = Float(x)
         y1 = Float(x * slope)
     }

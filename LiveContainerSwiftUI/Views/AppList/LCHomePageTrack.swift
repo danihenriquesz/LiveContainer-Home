@@ -238,7 +238,7 @@ final class LCHomeTrackController: UIViewController, UIGestureRecognizerDelegate
         move.fromValue = from
         move.toValue = to
         move.duration = curve.duration
-        move.timingFunction = CAMediaTimingFunction(controlPoints: curve.x1, curve.y1, 2.0 / 3.0, 1)
+        move.timingFunction = CAMediaTimingFunction(controlPoints: curve.x1, curve.y1, curve.x2, 1)
         if peak > 60 {
             let rate = Float(peak)
             move.preferredFrameRateRange = CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)

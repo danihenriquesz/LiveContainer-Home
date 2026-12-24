@@ -73,24 +73,39 @@ struct LCHomeWallpaper: View {
 }
 
 private enum LCHomePhoto {
+    static let previewLimit = 384
+
     static func location() throws -> URL {
         try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
                                     appropriateFor: nil, create: true)
             .appendingPathComponent("LCHomeWallpaper.jpg")
     }
 
-    // Decode at display size directly from the picker file. The temporary
-    // file only exists within the item provider's completion handler.
-    static func save(_ sourceURL: URL) throws -> UIImage {
+    private static func thumbnail(_ url: URL, limit: Int) -> UIImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 2304,
+            kCGImageSourceThumbnailMaxPixelSize: limit,
             kCGImageSourceShouldCacheImmediately: true
         ]
-        guard let source = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
-              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-              let data = UIImage(cgImage: cg).jpegData(compressionQuality: 0.9),
+        let input = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, input),
+              let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
+    // Read a small first frame from the same protected, size-limited JPEG.
+    // This also works for existing installations, with no second file that
+    // could outlive a replacement or be out of sync after an interrupted save.
+    static func preview() -> UIImage? {
+        guard let url = try? location() else { return nil }
+        return thumbnail(url, limit: previewLimit)
+    }
+
+    // Decode at display size directly from the picker file. The temporary
+    // file only exists within the item provider's completion handler.
+    static func save(_ sourceURL: URL) throws -> UIImage {
+        guard let data = thumbnail(sourceURL, limit: 2304)?.jpegData(compressionQuality: 0.9),
               let image = UIImage(data: data) else { throw CocoaError(.fileReadCorruptFile) }
         try data.write(to: location(), options: [.atomic, .completeFileProtection])
         return image
@@ -114,8 +129,8 @@ struct LCHomeWallpaperSample {
     let brightness: Double
 
     init(_ image: UIImage) {
-        // The store builds samples off the main thread. Decode the whole JPEG
-        // here, before the wallpaper and its two glass regions first appear.
+        // Full-size samples are always prepared off the main thread. The
+        // small first frame from ImageIO has already been decoded.
         self.image = image.preparingForDisplay() ?? image
         guard let source = self.image.cgImage else { brightness = 0; return }
         let width = CGFloat(source.width)
@@ -146,36 +161,66 @@ struct LCHomeWallpaperSample {
     }
 }
 
+private struct LCHomePhotoFrames {
+    let full: LCHomeWallpaperSample
+    let preview: LCHomeWallpaperSample?
+
+    // Prepare the fallback during the decode, never in the memory warning.
+    init(_ image: UIImage, reusing preview: LCHomeWallpaperSample? = nil) {
+        let sample = LCHomeWallpaperSample(image)
+        full = sample
+        let limit = CGFloat(LCHomePhoto.previewLimit)
+        if let preview {
+            self.preview = preview
+        } else if max(image.size.width, image.size.height) <= limit {
+            self.preview = sample
+        } else {
+            let size = CGSize(width: limit, height: limit)
+            self.preview = sample.image.preparingThumbnail(of: size).map(LCHomeWallpaperSample.init)
+        }
+    }
+}
+
 final class LCHomePhotoStore: ObservableObject {
-    @Published private var sample: LCHomeWallpaperSample?
+    @Published private var full: LCHomeWallpaperSample?
+    private var preview: LCHomeWallpaperSample?
+    private var sample: LCHomeWallpaperSample? { full ?? preview }
     var image: UIImage? { sample?.image }
     var brightness: Double { sample?.brightness ?? 0 }
     @Published private(set) var busy = false
     @Published var error: String?
-    private var loaded = false
-
     private var generation = 0
+    private var loading = false
 
-    // Only the decoded preview is disposable. The user's photo stays on disk.
-    @MainActor func releasePreview() {
-        generation += 1
-        if loaded || loading {
-            sample = nil
-            loaded = false
-            loading = false
+    init() {
+        // A SwiftUI task can run well after the first frame or a scene
+        // snapshot. Supply the wallpaper and the glass with the same image now.
+        if UserDefaults.standard.string(forKey: "LCHomeTheme") == LCHomeTheme.photo.rawValue {
+            preview = LCHomePhoto.preview().map(LCHomeWallpaperSample.init)
         }
     }
 
-    private var loading = false
+    @MainActor func reduceMemory() {
+        generation += 1
+        loading = false
+        // Keep the visible photo even when protected data is inaccessible.
+        if preview != nil, full != nil { full = nil }
+    }
+
     @MainActor func loadIfNeeded() async {
-        guard !loaded, !busy, !loading else { return }
+        guard full == nil, !busy, !loading else { return }
         let current = generation
+        let firstFrame = preview
         loading = true
-        let photo = await Task.detached(priority: .userInitiated) { LCHomePhoto.load().map(LCHomeWallpaperSample.init) }.value
+        let photo = await Task.detached(priority: .userInitiated) {
+            LCHomePhoto.load().map { LCHomePhotoFrames($0, reusing: firstFrame) }
+        }.value
         guard generation == current else { return }
         loading = false
-        sample = photo
-        loaded = true
+        // A transient read failure must not replace the photo with a preset.
+        guard let photo else { return }
+        preview = photo.preview
+        full = photo.full
     }
 
     func choose(_ provider: NSItemProvider, onSuccess: @escaping () -> Void) {
@@ -183,17 +228,17 @@ final class LCHomePhotoStore: ObservableObject {
         loading = false
         busy = true
         provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
-            let result = Result<LCHomeWallpaperSample, Error> {
+            let result = Result<LCHomePhotoFrames, Error> {
                 if let error { throw error }
                 guard let url else { throw CocoaError(.fileReadCorruptFile) }
-                return LCHomeWallpaperSample(try LCHomePhoto.save(url))
+                return LCHomePhotoFrames(try LCHomePhoto.save(url))
             }
             DispatchQueue.main.async {
                 self.busy = false
                 switch result {
-                case .success(let image):
-                    self.sample = image
-                    self.loaded = true
+                case .success(let frames):
+                    self.preview = frames.preview
+                    self.full = frames.full
                     onSuccess()
                 case .failure(let error):
                     self.error = error.localizedDescription
@@ -207,8 +252,8 @@ final class LCHomePhotoStore: ObservableObject {
             try LCHomePhoto.remove()
             generation += 1
             loading = false
-            loaded = true
-            sample = nil
+            preview = nil
+            full = nil
             return true
         } catch {
             self.error = error.localizedDescription

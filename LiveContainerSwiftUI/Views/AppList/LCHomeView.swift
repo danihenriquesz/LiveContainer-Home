@@ -165,10 +165,12 @@ struct LCHomeView: View {
         .onChange(of: sorter.customSortOrder) { _ in board.checkSort(sorter) }
         .onChange(of: phase) { phase in
             if phase != .active { drag.cancel() }
-            if phase == .background { photo.releasePreview() }
+            // iOS snapshots the launcher on suspension. Keep the selected
+            // image intact for that snapshot and the first frame on resume.
+            if phase == .background && theme != .photo { photo.reduceMemory() }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-            if phase != .active || theme != .photo { photo.releasePreview() }
+            if phase != .active || theme != .photo { photo.reduceMemory() }
         }
         .onDisappear { drag.cancel() }
         .sheet(isPresented: $styleOpen) {
