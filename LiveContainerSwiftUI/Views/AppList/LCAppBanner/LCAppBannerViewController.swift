@@ -120,7 +120,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
                 found = MultitaskWindowManager.openExistingAppWindow(dataUUID: currentDataFolder)
             }
             if !found {
-                found = MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: currentDataFolder)
+                found = MultitaskDockManager.shared.bringMultitaskViewToFront(uuid: currentDataFolder, homeIcon: homeIcon)
             }
             if found {
                 return
@@ -145,7 +145,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
         }
 
         do {
-            try await configuration.model.runApp(multitask: multitask)
+            try await configuration.model.runApp(multitask: multitask, homeIcon: homeIcon)
         } catch {
             showError(error.localizedDescription)
         }

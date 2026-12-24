@@ -1,6 +1,27 @@
 // Geometry and gesture thresholds are shared by the device and standalone tests.
 import Foundation
 
+// Ignore hesitant taps, diagonal page flicks and a pull reversed before lift.
+enum LCHomePull {
+    static func opens(_ travel: CGSize, predicted: CGSize) -> Bool {
+        guard travel.height.isFinite, travel.width.isFinite, predicted.height.isFinite,
+              travel.height > 22, travel.height > 1.5 * abs(travel.width),
+              predicted.height >= travel.height - 18 else { return false }
+        return travel.height >= 48 || predicted.height >= 92
+    }
+}
+
+enum LCHomeLaunchMotion {
+    static let open = 0.36
+    static let close = 0.29
+
+    static func origin(icon: CGRect, target: CGRect) -> (x: CGFloat, y: CGFloat, sx: CGFloat, sy: CGFloat) {
+        guard !target.isEmpty, !icon.isEmpty else { return (0, 0, 1, 1) }
+        return (icon.midX - target.midX, icon.midY - target.midY,
+                icon.width / target.width, icon.height / target.height)
+    }
+}
+
 enum LCHomeLauncherStyle: String, CaseIterable {
     case classic = "ios18"
     case glass = "ios26"

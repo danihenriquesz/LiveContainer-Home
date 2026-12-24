@@ -285,6 +285,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         var exited = false
         var sourcePage = 0
         var exitWork: DispatchWorkItem?
+        var foldWork: DispatchWorkItem?
 
         init(site: LCHomeDragSite, control: LCHomeDragControl, window: UIWindow, start: CGPoint) {
             self.site = site
@@ -312,7 +313,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             window.addSubview(lifted)
             if !UIAccessibility.isReduceMotionEnabled {
                 UIView.animate(withDuration: 0.14, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) {
-                    self.lifted.transform = CGAffineTransform(scaleX: 1.105, y: 1.105)
+                    self.lifted.transform = CGAffineTransform(scaleX: 1.11, y: 1.11)
                 }
             }
         }
@@ -339,27 +340,53 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             image.clipsToBounds = true
             plate.addSubview(image)
             window.insertSubview(plate, belowSubview: lifted)
-            let first = LCHomeFolderMotion.thumbnail(0, in: plate.bounds, rtl: rtl)
+            // First acknowledge the collision without immediately eating
+            // the target. A sustained hover or the actual release folds it.
             let reduced = UIAccessibility.isReduceMotionEnabled
-            UIView.animate(withDuration: reduced ? 0 : 0.17, delay: 0,
+            UIView.animate(withDuration: reduced ? 0 : 0.14, delay: 0,
                            options: [.allowUserInteraction, .curveEaseOut]) {
                 if existing == nil {
-                    image.center = CGPoint(x: first.midX, y: first.midY)
-                    image.transform = CGAffineTransform(scaleX: 0.24, y: 0.24)
+                    image.alpha = 0.6
+                    image.transform = CGAffineTransform(scaleX: 0.74, y: 0.74)
                 }
-                if !reduced { plate.transform = CGAffineTransform(scaleX: 1.18, y: 1.18) }
+                if !reduced { plate.transform = CGAffineTransform(scaleX: 1.21, y: 1.21) }
+            }
+            if existing == nil && !reduced {
+                let work = DispatchWorkItem { [weak self, weak plate] in
+                    guard let self, let plate, plate.superview != nil else { return }
+                    self.foldTarget(in: plate)
+                }
+                foldWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + LCHomeFolderMotion.fold, execute: work)
             }
             return plate
         }
 
-        func land(in plate: UIView, frame: CGRect, slot: Int, onLanding: @escaping () -> Void) {
+        private func foldTarget(in plate: UIView) {
+            guard let image = plate.subviews.first else { return }
+            let first = LCHomeFolderMotion.thumbnail(0, in: plate.bounds, rtl: rtl)
+            let scale = first.width / max(1, image.bounds.width)
+            UIView.animate(withDuration: 0.19, delay: 0,
+                           options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut]) {
+                image.alpha = 1
+                image.center = CGPoint(x: first.midX, y: first.midY)
+                image.transform = CGAffineTransform(scaleX: scale, y: scale)
+            }
+        }
+
+        func land(in plate: UIView, frame: CGRect, slot: Int, newFolder: Bool, onLanding: @escaping () -> Void) {
             let cell = LCHomeFolderMotion.thumbnail(slot, in: frame, rtl: rtl)
             let scale = cell.width / max(1, lifted.bounds.width)
             let image = lifted
-            UIView.animate(withDuration: 0.245, delay: 0, usingSpringWithDamping: 0.91, initialSpringVelocity: 0,
+            if newFolder { foldTarget(in: plate) }
+            // The plate and the gap close slightly ahead of the lifted app.
+            UIView.animate(withDuration: 0.24, delay: 0, usingSpringWithDamping: 0.92, initialSpringVelocity: 0,
                            options: [.allowUserInteraction, .beginFromCurrentState]) {
                 plate.transform = .identity
                 plate.center = CGPoint(x: frame.midX, y: frame.midY)
+            }
+            UIView.animate(withDuration: LCHomeFolderMotion.landing, delay: 0.018,
+                           options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseInOut]) {
                 image.center = CGPoint(x: cell.midX, y: cell.midY)
                 image.transform = CGAffineTransform(scaleX: scale, y: scale)
                 image.layer.shadowOpacity = 0
@@ -731,7 +758,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             guard let self, let plate, self.landingPlate === plate else { return }
             self.flow.shift([:])
         }
-        token.land(in: plate, frame: frame, slot: slot) { [weak self, weak plate] in
+        token.land(in: plate, frame: frame, slot: slot, newFolder: !(icon is LCHomeFolderIcon)) { [weak self, weak plate] in
             guard let self, let plate, self.landingPlate === plate else { return }
             self.landingPlate = nil
             self.landingImage = nil
@@ -741,6 +768,8 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     }
 
     private func clearGroup() {
+        active?.foldWork?.cancel()
+        active?.foldWork = nil
         groupWork?.cancel()
         groupWork = nil
         vacancyWork?.cancel()

@@ -47,6 +47,7 @@ struct SampleContainer { let name = "Default" }
 
 class LCAppModel {
     let index: Int
+    var lastLaunched: Date? { index == 2 ? Date(timeIntervalSince1970: 1234) : nil }
     var appInfo: LCAppModel { self }
     let uiIsHidden = false, isHidden = false, uiIsShared = false, isAppRunning = false, isSigningInProgress = false, uiIsLocked = false
     let signProgress = 0
@@ -92,6 +93,24 @@ struct LCAppBanner: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> LCHomeIcon {
         let icon = LCHomeIcon(frame: .zero)
+        if CommandLine.arguments.contains("-windowZoom") && appModel.index == 2 {
+            icon.addAction(UIAction { [weak icon] _ in
+                guard let icon, let window = icon.window else { return }
+                let host = UIButton(type: .system)
+                host.frame = window.bounds.insetBy(dx: 48, dy: 172)
+                host.backgroundColor = .secondarySystemBackground
+                host.setTitle("Window", for: .normal)
+                host.layer.cornerRadius = 12
+                host.accessibilityIdentifier = "home.zoomHost"
+                window.addSubview(host)
+                guard LCHomeLaunch.open(host, from: icon) else { host.removeFromSuperview(); return }
+                guard host.layer.animation(forKey: "home.window.zoom") != nil else { host.removeFromSuperview(); return }
+                host.addAction(UIAction { [weak host] _ in
+                    guard let host else { return }
+                    _ = LCHomeLaunch.close(host) { host.removeFromSuperview() }
+                }, for: .touchUpInside)
+            }, for: .touchUpInside)
+        }
         return icon
     }
     func updateUIView(_ icon: LCHomeIcon, context: Context) {

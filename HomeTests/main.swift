@@ -6,6 +6,33 @@ import CoreGraphics
 #endif
 
 let widths: [CGFloat] = [0, 248, 296, 351, 366, 406, 480, 624, 720, 988, 1310]
+do {
+    func pull(_ x: CGFloat, _ y: CGFloat, _ projected: CGFloat) -> Bool {
+        LCHomePull.opens(CGSize(width: x, height: y), predicted: CGSize(width: x, height: projected))
+    }
+    precondition(pull(6, 48, 48) && pull(-1, 25, 150))
+    precondition(!pull(60, 50, 140) && !pull(0, 62, 18))
+    precondition(!pull(0, -50, -148) && !pull(0, 19, 100))
+    precondition(!pull(.nan, 60, 150) && !pull(0, 50, .infinity))
+    for pages in 1...8 {
+        precondition(LCHomeFolderMotion.pageCount(occupied: pages, editing: true) == pages + 1)
+        precondition(LCHomeFolderMotion.pageCount(occupied: pages, editing: false) == pages)
+    }
+    for w in widths where w > 0 {
+        for scale: CGFloat in [0.35, 0.75, 1] {
+            let host = CGRect(x: 12, y: 30, width: w * scale, height: 610 * scale)
+            for point in [CGPoint(x: 12, y: 49), CGPoint(x: w - 76, y: 612)] {
+                let icon = CGRect(origin: point, size: CGSize(width: 62, height: 62))
+                let t = LCHomeLaunchMotion.origin(icon: icon, target: host)
+                precondition(abs(host.midX + t.x - icon.midX) < 0.001)
+                precondition(abs(host.midY + t.y - icon.midY) < 0.001)
+                precondition(abs(host.width * t.sx - icon.width) < 0.001)
+                precondition(abs(host.height * t.sy - icon.height) < 0.001)
+            }
+        }
+    }
+    print("OK: 60 launch rectangles, folder edit pages and vertical search intent")
+}
 let heights: [CGFloat] = [0, 50, 104, 215, 308, 424, 535, 617, 744, 960, 1280]
 var combinations = 0
 

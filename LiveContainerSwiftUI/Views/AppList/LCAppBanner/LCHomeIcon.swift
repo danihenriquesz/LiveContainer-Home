@@ -51,7 +51,7 @@ final class LCHomeIcon: LCHomeDragControl {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = .secondarySystemBackground
+        backgroundColor = .black
         isAccessibilityElement = true
         // Keep a fixed shadow outline on the outer layer. Only the image and
         // optional signing shade need rounded corners, not the whole hierarchy.
@@ -85,7 +85,17 @@ final class LCHomeIcon: LCHomeDragControl {
     required init?(coder: NSCoder) { nil }
 
     override var isHighlighted: Bool {
-        didSet { alpha = isHighlighted ? 0.65 : 1 }
+        didSet {
+            guard oldValue != isHighlighted else { return }
+            // Darken the artwork, without showing the wallpaper through it.
+            if isHighlighted || UIAccessibility.isReduceMotionEnabled {
+                image.alpha = isHighlighted ? 0.66 : 1
+            } else {
+                UIView.animate(withDuration: 0.13, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                    self.image.alpha = 1
+                }
+            }
+        }
     }
 
     override func layoutSubviews() {
@@ -131,5 +141,130 @@ final class LCHomeIcon: LCHomeDragControl {
             if model.uiContainers.count > 1, let name = model.uiSelectedContainer?.name { details.append(name) }
             accessibilityValue = details.isEmpty ? nil : details.joined(separator: ", ")
         }
+    }
+}
+
+// Only the icon and the virtual host animate. Native scenes, authentication
+// and the system-controlled relaunch have their own presentation.
+@MainActor
+@objc(LCHomeLaunch)
+final class LCHomeLaunch: NSObject {
+    private final class Anchor {
+        weak var icon: LCHomeIcon?
+        let item: String?
+        init(_ icon: LCHomeIcon) {
+            self.icon = icon
+            item = icon.site?.id
+        }
+    }
+    private static let anchors = NSMapTable<UIView, Anchor>.weakToStrongObjects()
+    private static let animationKey = "home.window.zoom"
+
+    private static func source(_ icon: UIView?, in parent: UIView) -> CGRect? {
+        guard let icon = icon as? LCHomeIcon, let window = parent.window,
+              icon.window === window, !icon.bounds.isEmpty, !icon.isHidden,
+              icon.site?.owner.isDragging != true else { return nil }
+        let frame = icon.convert(icon.bounds, to: parent)
+        guard parent.bounds.contains(CGPoint(x: frame.midX, y: frame.midY)) else { return nil }
+        return frame
+    }
+
+    // Let signing and relaunch proceed immediately. A foreground handoff
+    // can interrupt this non-interactive visual at any point.
+    static func handoff(from icon: LCHomeIcon) {
+        guard let window = icon.window, let rect = source(icon, in: window),
+              window.windowScene?.activationState == .foregroundActive,
+              !UIAccessibility.isReduceMotionEnabled else { return }
+        let cover = UIView(frame: rect)
+        cover.isUserInteractionEnabled = false
+        cover.accessibilityElementsHidden = true
+        cover.clipsToBounds = true
+        cover.layer.cornerCurve = .continuous
+        cover.layer.cornerRadius = rect.width * 0.224
+        cover.backgroundColor = .systemBackground
+        let mark = UIImageView(image: icon.artwork())
+        mark.frame = cover.bounds
+        mark.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin, .flexibleBottomMargin]
+        mark.layer.cornerRadius = cover.layer.cornerRadius
+        mark.layer.cornerCurve = .continuous
+        mark.clipsToBounds = true
+        cover.addSubview(mark)
+        window.addSubview(cover)
+        LCHomeMotion().moved(in: window, ending: true)
+        let duration = LCHomeLaunchMotion.open
+        let expansion = UIViewPropertyAnimator(duration: duration, controlPoint1: CGPoint(x: 0.17, y: 0.58),
+                                               controlPoint2: CGPoint(x: 0.27, y: 1)) {
+            cover.frame = window.bounds
+            cover.layer.cornerRadius = min(50, window.safeAreaInsets.bottom + 8)
+        }
+        expansion.addCompletion { _ in cover.removeFromSuperview() }
+        expansion.startAnimation()
+        UIView.animate(withDuration: 0.13, delay: duration - 0.13, options: .allowUserInteraction) {
+            cover.alpha = 0
+        }
+    }
+
+    @objc(openWindow:fromIcon:)
+    @discardableResult
+    static func open(_ host: UIView, from icon: UIView?) -> Bool {
+        guard let icon = icon as? LCHomeIcon, let parent = host.superview, let rect = source(icon, in: parent),
+              !host.bounds.isEmpty else { return false }
+        anchors.setObject(Anchor(icon), forKey: host)
+        animate(host, rect: rect, closing: false)
+        return true
+    }
+
+    @objc(closeWindow:completion:)
+    static func close(_ host: UIView, completion: @escaping () -> Void) -> Bool {
+        guard let anchor = anchors.object(forKey: host) else { return false }
+        anchors.removeObject(forKey: host)
+        guard let parent = host.superview, !host.isHidden, host.alpha > 0, !host.bounds.isEmpty else {
+            completion()
+            return true
+        }
+        host.isUserInteractionEnabled = false
+        // A page may be recycled or filtered while a guest is running.
+        let rect = anchor.item == anchor.icon?.site?.id ? source(anchor.icon, in: parent) : nil
+        CATransaction.begin()
+        CATransaction.setCompletionBlock(completion)
+        animate(host, rect: rect, closing: true)
+        CATransaction.commit()
+        return true
+    }
+
+    private static func animate(_ host: UIView, rect: CGRect?, closing: Bool) {
+        let reduced = UIAccessibility.isReduceMotionEnabled || rect == nil
+        LCHomeMotion().moved(in: host.window, ending: true)
+        let group = CAAnimationGroup()
+        group.duration = reduced ? 0.13 : (closing ? LCHomeLaunchMotion.close : LCHomeLaunchMotion.open)
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = closing ? (host.layer.presentation()?.opacity ?? 1) : 0
+        fade.toValue = closing ? 0 : 1
+        fade.duration = reduced ? group.duration : 0.105
+        fade.beginTime = closing ? group.duration - fade.duration : 0
+        fade.fillMode = .both
+        group.animations = [fade]
+        if !reduced, let rect {
+            let frame = CGRect(origin: CGPoint(x: host.center.x - host.bounds.width / 2,
+                                               y: host.center.y - host.bounds.height / 2), size: host.bounds.size)
+            let origin = LCHomeLaunchMotion.origin(icon: rect, target: frame)
+            let small = CATransform3DMakeAffineTransform(CGAffineTransform(
+                translationX: origin.x, y: origin.y).scaledBy(x: origin.sx, y: origin.sy))
+            let zoom = CABasicAnimation(keyPath: "transform")
+            let current = host.layer.presentation()?.transform ?? host.layer.transform
+            zoom.fromValue = NSValue(caTransform3D: closing ? current : small)
+            zoom.toValue = NSValue(caTransform3D: closing ? small : host.layer.transform)
+            zoom.duration = group.duration
+            zoom.timingFunction = closing
+                ? CAMediaTimingFunction(controlPoints: 0.26, 0.05, 0.32, 1)
+                : CAMediaTimingFunction(controlPoints: 0.17, 0.58, 0.27, 1)
+            group.animations = [fade, zoom]
+        }
+        if closing {
+            group.isRemovedOnCompletion = false
+            group.fillMode = .forwards
+        }
+        LCHomeMotion.pace(group, in: host.window)
+        host.layer.add(group, forKey: animationKey)
     }
 }

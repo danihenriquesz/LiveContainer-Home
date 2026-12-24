@@ -215,10 +215,18 @@ struct LCHomeRock {
 
 // One geometry for preview, landing and the live folder, including RTL.
 enum LCHomeFolderMotion {
-    static let open = 0.28
-    static let close = 0.215
-    static let hover = 0.15
+    // Seconds, not frames. The last part of the expansion is a short settle.
+    static let open = 0.325
+    static let close = 0.255
+    static let titleHold = 0.48
+    static let hover = 0.13
+    static let fold = 0.91
+    static let landing = 0.285
     static let vacancy = 0.105
+
+    static func pageCount(occupied: Int, editing: Bool) -> Int {
+        max(1, occupied) + (editing ? 1 : 0)
+    }
 
     static func thumbnail(_ index: Int, in box: CGRect, rtl: Bool) -> CGRect {
         let w = box.width
@@ -417,7 +425,7 @@ struct LCHomePlacement: Equatable {
     mutating func rename(_ folder: String, to title: String) {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, let index = folders.firstIndex(where: { $0.id == folder }) else { return }
-        folders[index].name = String(name.prefix(40))
+        folders[index].name = String(name.prefix(128))
     }
 
     mutating func dissolve(_ id: String) {

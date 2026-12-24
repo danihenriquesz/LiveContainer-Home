@@ -516,8 +516,11 @@ final class LauncherTests: XCTestCase {
         let initial = tile(0).frame
         let titleY = title.frame.midY
         picture("Open")
-        title.tap()
         let input = app.textFields["home.folder.nameField"].firstMatch
+        center(title).tap()
+        XCTAssertFalse(input.waitForExistence(timeout: 0.6))
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        center(title).press(forDuration: 0.72)
         XCTAssertTrue(input.waitForExistence(timeout: 4))
         XCTAssertEqual(input.frame.midY, titleY, accuracy: 3)
         input.typeText(" Pro")
@@ -544,6 +547,68 @@ final class LauncherTests: XCTestCase {
         app.terminate()
         start(["-restore"])
         XCTAssertEqual(folder.frame.midX, position.midX, accuracy: 2)
+    }
+
+    func testTitleClearWhileEditing() {
+        start(["-one"])
+        folder.tap()
+        let title = control("folder.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let previous = title.label
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.54)).press(forDuration: 0.78)
+        XCTAssertTrue(control("folder.clear").waitForExistence(timeout: 4))
+        XCTAssertFalse(control("folder.nameField").exists)
+        center(title).tap()
+        let input = control("folder.nameField")
+        XCTAssertTrue(input.waitForExistence(timeout: 4))
+        center(control("folder.clear")).tap()
+        XCTAssertEqual(input.value as? String ?? "", "")
+        input.typeText("\n")
+        XCTAssertTrue(title.waitForExistence(timeout: 4))
+        XCTAssertEqual(title.label, previous)
+        offPanel()
+        XCTAssertTrue(folder.waitForExistence(timeout: 4))
+    }
+
+    func testWindowZoom() {
+        start(["-one", "-windowZoom"])
+        let rect = tile(2).frame
+        for _ in 0..<2 {
+            center(tile(2)).tap()
+            let host = control("zoomHost")
+            XCTAssertTrue(host.waitForExistence(timeout: 5))
+            XCTAssertEqual(host.frame.midX, app.frame.midX, accuracy: 2)
+            center(host).tap()
+            let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: host)
+            wait(for: [gone], timeout: 4)
+            XCTAssertEqual(rect.midX, tile(2).frame.midX, accuracy: 2)
+            XCTAssertTrue(tile(2).isHittable)
+        }
+    }
+
+    func testPullToSearch() {
+        start(["-one"])
+        let oldFrame = tile(2).frame
+        let startPoint = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.38))
+        startPoint.press(forDuration: 0.04, thenDragTo: startPoint.withOffset(CGVector(dx: -3, dy: 122)))
+        let field = control("searchField")
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(control("expandSearch").waitForExistence(timeout: 4))
+        picture("Suggested")
+        XCTAssertTrue(tile(2).isHittable)
+        XCTAssertLessThan(tile(2).frame.midX, app.frame.width / 3)
+        control("expandSearch").tap()
+        XCTAssertTrue(tile(7).waitForExistence(timeout: 4))
+        field.typeText("nothinghere")
+        XCTAssertTrue(control("clearSearch").waitForExistence(timeout: 4))
+        XCTAssertFalse(tile(2).exists)
+        control("clearSearch").tap()
+        field.typeText("Garden")
+        XCTAssertTrue(tile(2).waitForExistence(timeout: 4))
+        control("cancelSearch").tap()
+        XCTAssertTrue(folder.waitForExistence(timeout: 4))
+        XCTAssertEqual(oldFrame.midY, tile(2).frame.midY, accuracy: 2)
+        XCTAssertEqual(oldFrame.midX, tile(2).frame.midX, accuracy: 2)
     }
 
     func testGroupApps() {

@@ -9,6 +9,9 @@ enum LCHomeFolderText {
         Bundle(for: Resources.self).localizedString(forKey: key, value: fallback, table: "HomeFolders")
     }
     static let edit = label("edit", "Edit")
+    static let suggestions = label("suggestions", "Suggested apps")
+    static let more = label("more", "Show more")
+    static let less = label("less", "Show less")
     static let keepApps = label("keepApps", "All apps will stay on the Home Screen.")
     static let folder = label("folder", "Folder")
     static let rename = label("rename", "Rename folder")
@@ -254,8 +257,8 @@ private final class LCHomeCardController: UIViewController {
             change.toValue = NSValue(caTransform3D: closing ? small : CATransform3DIdentity)
         }
         change.timingFunction = closing
-            ? CAMediaTimingFunction(controlPoints: 0.26, 0.04, 0.28, 1)
-            : CAMediaTimingFunction(controlPoints: 0.22, 0.34, 0.40, 1)
+            ? CAMediaTimingFunction(controlPoints: 0.22, 0.08, 0.32, 1)
+            : CAMediaTimingFunction(controlPoints: 0.20, 0.25, 0.39, 1)
         change.duration = duration
         LCHomeMotion.pace(change, in: window)
         CATransaction.begin()
@@ -284,7 +287,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
     @State private var draft = ""
     @State private var editing = false
     @State private var appeared = false
-    @FocusState private var focus: Bool
+    @State private var selectName = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -296,7 +299,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
                 LCHomeFolderBackdrop()
                     .allowsHitTesting(false)
                     .opacity(showing ? 1 : 0)
-                    .animation(.easeOut(duration: reduceMotion ? 0.12 : (showing ? 0.20 : 0.17)), value: showing)
+                    .animation(.easeOut(duration: reduceMotion ? 0.12 : (showing ? 0.185 : 0.165)), value: showing)
                 backdrop
                 LCHomeFolderZoom(source: session.source, closing: session.closing, reduced: reduceMotion,
                                  finished: finished, card: folderPages(metrics))
@@ -306,21 +309,18 @@ struct LCHomeFolderPanel<Tile: View>: View {
                     .frame(width: metrics.width * 0.956, height: metrics.titleHeight)
                     .offset(y: metrics.titleY - metrics.titleHeight / 2)
                     .opacity(showing ? 1 : 0)
-                    .animation(.easeOut(duration: showing ? 0.14 : 0.09)
-                        .delay(showing && !reduceMotion ? 0.135 : 0), value: showing)
+                    .animation(.easeOut(duration: reduceMotion ? 0.12 : (showing ? 0.145 : 0.14))
+                        .delay(showing && !reduceMotion ? 0.17 : 0), value: showing)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .allowsHitTesting(!session.closing)
             .onAppear {
                 appeared = true
-                if session.rename { edit() }
+                if session.rename { edit(select: true) }
             }
         }
         .onChange(of: drag.editing) { if !$0 { commitName() } }
         .onReceive(drag.flow.$lifted) { if $0 != nil { commitName() } }
-        .onChange(of: focus) { focused in
-            if !focused && editing { commitName() }
-        }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { dismissOrCommit() }
     }
@@ -338,36 +338,30 @@ struct LCHomeFolderPanel<Tile: View>: View {
     }
 
     private func title(_ metrics: LCHomeFolderMetrics) -> some View {
-        let font = Font.system(size: min(32, max(21, metrics.width * 0.082)), weight: .regular)
+        let fontSize = min(32, max(21, metrics.width * 0.082))
         let w = metrics.width * 0.956
         let h = metrics.titleHeight
         return Group {
             if editing {
-                TextField(LCHomeFolderText.folder, text: $draft)
-                    .focused($focus)
-                    .textFieldStyle(.plain)
-                    .font(font)
-                    .multilineTextAlignment(.center)
-                    .submitLabel(.done)
-                    .disableAutocorrection(true)
+                LCHomeNameField(text: $draft, size: fontSize, select: selectName, commit: commitName)
                     .padding(.horizontal, max(36, h * 0.82))
                     .frame(width: w, height: h)
-                    .onSubmit(commitName)
-                    .onAppear { focus = true }
-                    .accessibilityIdentifier("home.folder.nameField")
             } else {
-                Button(action: edit) {
-                    Text(verbatim: folder.name)
-                        .font(font)
-                        .shadow(color: .black.opacity(0.55), radius: 5, y: 1)
-                        .lineLimit(1).minimumScaleFactor(0.56)
-                        .padding(.horizontal, drag.editing ? 36 : 0)
-                        .frame(width: w, height: h)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(LCHomeFolderText.rename)
-                .accessibilityIdentifier("home.folder.title")
+                Text(verbatim: folder.name)
+                    .font(.system(size: fontSize))
+                    .shadow(color: .black.opacity(0.55), radius: 5, y: 1)
+                    .lineLimit(1).minimumScaleFactor(0.56)
+                    .padding(.horizontal, drag.editing ? 36 : 0)
+                    .frame(width: w, height: h)
+                    .contentShape(Rectangle())
+                    .gesture(LongPressGesture(minimumDuration: LCHomeFolderMotion.titleHold, maximumDistance: 10)
+                        .onEnded { _ in edit(select: true) }.exclusively(before:
+                            TapGesture().onEnded { if drag.editing { edit() } }))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityRemoveTraits(.isStaticText)
+                    .accessibilityAction { edit(select: true) }
+                    .accessibilityHint(LCHomeFolderText.rename)
+                    .accessibilityIdentifier("home.folder.title")
             }
         }
         .background {
@@ -382,7 +376,6 @@ struct LCHomeFolderPanel<Tile: View>: View {
                 Button {
                     if !editing { edit() }
                     draft = ""
-                    focus = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: h * 0.36, weight: .semibold))
@@ -392,6 +385,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("lc.home.clear".loc)
+                .accessibilityIdentifier("home.folder.clear")
             }
         }
         .foregroundColor(.white)
@@ -415,7 +409,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
     }
 
     private func folderPages(_ m: LCHomeFolderMetrics) -> some View {
-        let count = m.pages(for: members.count)
+        let count = LCHomeFolderMotion.pageCount(occupied: m.pages(for: members.count), editing: drag.editing)
         let shape = RoundedRectangle(cornerRadius: min(m.width, m.height) * 0.126, style: .continuous)
         return ZStack {
             if count == 1 {
@@ -448,6 +442,11 @@ struct LCHomeFolderPanel<Tile: View>: View {
             }
         }
         .onChange(of: count) { page = min(page, $0 - 1) }
+        .onReceive(drag.flow.$lifted) { lifted in
+            if lifted == nil && page >= m.pages(for: members.count) {
+                page = m.pages(for: members.count) - 1
+            }
+        }
         .accessibilityIdentifier("home.folder.pages")
     }
 
@@ -460,8 +459,10 @@ struct LCHomeFolderPanel<Tile: View>: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func edit() {
+    private func edit(select: Bool = false) {
+        guard !editing, !session.closing, !drag.isDragging else { return }
         drag.setEditing(true)
+        selectName = select
         draft = folder.name
         editing = true
     }
@@ -474,7 +475,70 @@ struct LCHomeFolderPanel<Tile: View>: View {
     private func commitName() {
         guard editing else { return }
         editing = false
-        focus = false
         if draft != folder.name { rename(draft) }
+    }
+}
+
+// Keep UIKit's selection, marked text and cursor scrolling while the first
+// responder is active. The field only exists after a deliberate rename.
+private struct LCHomeNameField: UIViewRepresentable {
+    @Binding var text: String
+    let size: CGFloat
+    let select: Bool
+    let commit: () -> Void
+
+    final class Field: UITextField, UITextFieldDelegate {
+        var update: ((String) -> Void)?
+        var finish: (() -> Void)?
+        var selectOnEntry = false
+        private var focused = false
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            guard window != nil, !focused else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil, self.delegate != nil, !self.focused else { return }
+                self.focused = self.becomeFirstResponder()
+                if self.focused && self.selectOnEntry { self.selectAll(nil) }
+            }
+        }
+
+        @objc func changed() { update?(text ?? "") }
+        func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+            textField.resignFirstResponder()
+            return true
+        }
+        func textFieldDidEndEditing(_ textField: UITextField) { finish?() }
+    }
+
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.delegate = field
+        field.selectOnEntry = select
+        field.textAlignment = .center
+        field.textColor = .white
+        field.returnKeyType = .done
+        field.autocorrectionType = .no
+        field.adjustsFontSizeToFitWidth = true
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.accessibilityIdentifier = "home.folder.nameField"
+        field.accessibilityLabel = LCHomeFolderText.rename
+        field.addTarget(field, action: #selector(Field.changed), for: .editingChanged)
+        return field
+    }
+
+    func updateUIView(_ field: Field, context: Context) {
+        field.update = { text = $0 }
+        field.finish = commit
+        if field.font?.pointSize != size { field.font = .systemFont(ofSize: size) }
+        field.minimumFontSize = max(13, size * 0.54)
+        if field.markedTextRange == nil && field.text != text { field.text = text }
+    }
+
+    static func dismantleUIView(_ field: Field, coordinator: ()) {
+        field.delegate = nil
+        field.update = nil
+        field.finish = nil
+        field.resignFirstResponder()
     }
 }

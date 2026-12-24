@@ -343,13 +343,16 @@
         [dock removeRunningApp:self.dataUUID];
         
         [self willMoveToParentViewController:nil];
-        self.view.layer.masksToBounds = NO;
-        [UIView transitionWithView:self.view duration:0.4 options:UIViewAnimationOptionTransitionCurlUp animations:^{
-            self.view.hidden = YES;
-        } completion:^(BOOL b){
+        void (^removeWindow)(void) = ^{
             [self.view removeFromSuperview];
             [self removeFromParentViewController];
-        }];
+        };
+        if (![LCHomeLaunch closeWindow:self.view completion:removeWindow]) {
+            self.view.layer.masksToBounds = NO;
+            [UIView transitionWithView:self.view duration:0.4 options:UIViewAnimationOptionTransitionCurlUp animations:^{
+                self.view.hidden = YES;
+            } completion:^(BOOL b){ removeWindow(); }];
+        }
         
         if(skipTerminationScreen) {
             [MultitaskRelaunchManager scheduleRelaunchIfNeededWithBundleId:self.appSceneVC.bundleId dataUUID:self.dataUUID isManualTermination:isManual];

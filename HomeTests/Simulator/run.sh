@@ -66,7 +66,7 @@ xcrun simctl terminate "$phone" "$bundle" || true
 case "${HOME_TEST_SCOPE:-}" in
     folders) tests=(AddToFolder DockMinusOnlyUnpins EditInsideFolder EmptySpaceEditing FastFolderDrop
                    FolderMemberOrder FolderPages FramePreferencesInTwoWindows GroupApps LiveVacancy
-                   MoveWholeFolder PullOutAndPlace RenameAndReturn StationaryMenu) ;;
+                   MoveWholeFolder PullOutAndPlace RenameAndReturn StationaryMenu TitleClearWhileEditing PullToSearch WindowZoom) ;;
     coast) tests=(FlickAndReturn FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe
                   PhotoResume PhotoPageRoundTrip DropOnLastCommand StationaryMenu) ;;
     motion) tests=(BarScrubbing FramePreferencesInTwoWindows GlassFourPageScrub GlassSwipe

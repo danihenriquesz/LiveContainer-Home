@@ -113,16 +113,13 @@ struct LCHomeView: View {
         get { selection.page }
         nonmutating set { selection.page = newValue }
     }
-    @State private var pageBeforeSearch = 0
     @State private var searching = false
-    @State private var query = ""
-    @FocusState private var focus: Bool
 
     private var primary: Bool { shared.multiLCStatus != 2 }
 
     var body: some View {
         // Only the classic list handles hidden apps and its existing unlock flow.
-        let apps = LCHomeContent(sorter.sortedApps, layout: board.saved, query: query, searching: searching, showDock: showDock,
+        let apps = LCHomeContent(sorter.sortedApps, layout: board.saved, query: "", searching: false, showDock: showDock,
             visibleID: { app in
                 guard !app.uiIsHidden, !app.appInfo.isHidden else { return nil }
                 let key = sorter.getUniqueIdentifier(for: app) ?? app.appInfo.relativeBundlePath ?? app.bundleIdentifier
@@ -142,10 +139,9 @@ struct LCHomeView: View {
                     launcher(apps, size: space.size, dockMetrics: metrics, compact: compact,
                              topControls: proxy.size.height > 740 && proxy.safeAreaInsets.top >= 40)
                 }
-                if searching { searchField }
             }
             .padding(.top, compact ? 4 : (proxy.size.height > 740 ? 24 : 16))
-            .padding(.bottom, !searching && showDock ? metrics.bottomPadding : (compact ? 4 : 8))
+            .padding(.bottom, showDock ? metrics.bottomPadding : (compact ? 4 : 8))
             .frame(width: proxy.size.width, height: proxy.size.height)
             .overlay(alignment: .top) {
                 if drag.editing && !searching && openFolder == nil &&
@@ -159,8 +155,8 @@ struct LCHomeView: View {
             .environment(\.homeGlassCanvas, style == .glass ? LCHomeGlassCanvas(wallpaper, in: proxy, fullBleed: true) : nil)
         }
         .background(wallpaper.ignoresSafeArea())
-        .allowsHitTesting(openFolder == nil)
-        .accessibilityHidden(openFolder != nil)
+        .allowsHitTesting(openFolder == nil && !searching)
+        .accessibilityHidden(openFolder != nil || searching)
         .overlay {
             if let session, case let .folder(folder, members)? = apps.groups[session.id] {
                 folderPanel(folder, members: members, apps: apps, session: session)
@@ -169,7 +165,15 @@ struct LCHomeView: View {
         }
         // Keep the entire launcher in the same coordinate system while naming
         // a folder. Search alone follows the on-screen keyboard.
-        .ignoresSafeArea(.keyboard, edges: searching ? [] : .bottom)
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .overlay {
+            if searching {
+                LCHomeSearchPanel(visible: apps.visible, style: style, dismiss: closeSearch) { item, size in
+                    appTile(item, apps: apps, size: size, showName: true, site: nil)
+                }
+                .transition(.opacity)
+            }
+        }
         .onAppear { board.checkSort(sorter) }
         .alert(LCHomeFolderText.dissolve, isPresented: Binding(
             get: { ungroup != nil }, set: { if !$0 { ungroup = nil } }
@@ -200,7 +204,6 @@ struct LCHomeView: View {
         }
         .onChange(of: styleOpen) { if $0 { activity.reset() } }
         .onChange(of: openFolder) { if $0 != nil { activity.reset() } }
-        .onChange(of: query) { _ in if searching { page = 0 } }
         .onChange(of: showDock) { _ in page = 0 }
         .onChange(of: apps.visible.map(\.id)) { _ in
             if let id = openFolder, apps.groups[id] == nil { session = nil }
@@ -243,44 +246,35 @@ struct LCHomeView: View {
     private func launcher(_ apps: Content, size: CGSize, dockMetrics: LCHomeDockMetrics, compact: Bool, topControls: Bool) -> some View {
         let margin = dockMetrics.gridMargin(screenWidth: size.width)
         let gap = showDock ? dockMetrics.gap : (compact ? 3 : 8)
-        let footer: CGFloat = searching ? 0 : (44 + gap + (showDock ? dockMetrics.height + gap : 0))
+        let footer: CGFloat = 44 + gap + (showDock ? dockMetrics.height + gap : 0)
         let height = max(0, size.height - footer)
         let layout = LCHomeLayout(width: size.width - 2 * margin, height: height,
-                                  large: large, names: names || searching)
-        let plan = LCHomePages(layout: layout, apps: apps.grid.count, primary: primary, searching: searching)
+                                  large: large, names: names)
+        let plan = LCHomePages(layout: layout, apps: apps.grid.count, primary: primary, searching: false)
         return VStack(spacing: gap) {
-            if apps.grid.isEmpty && searching {
-                Text("lc.home.none".loc)
-                    .font(.headline)
-                    .foregroundColor(.white)
-                    .shadow(radius: 3)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                pages(apps, layout: layout, plan: plan, margin: margin, width: size.width, height: height)
-                    .frame(height: height)
-                    .overlay {
-                        if apps.visible.isEmpty && !searching && height > layout.rowHeight + 112 {
-                            welcome(compact: compact || height < 400)
-                                .padding(.top, layout.rowHeight)
-                                .allowsHitTesting(false)
-                        }
+            pages(apps, layout: layout, plan: plan, margin: margin, width: size.width, height: height)
+                .frame(height: height)
+                .overlay {
+                    if apps.visible.isEmpty && height > layout.rowHeight + 112 {
+                        welcome(compact: compact || height < 400)
+                            .padding(.top, layout.rowHeight)
+                            .allowsHitTesting(false)
                     }
-            }
-            if !searching {
-                LCHomePageControl(plan: plan, style: style, darkInk: darkInk, editing: drag.editing,
-                                  activity: activity, selection: selection) {
-                    if drag.editing { drag.setEditing(false); return }
-                    pageBeforeSearch = page
-                    page = 0
-                    searching = true
                 }
+                .simultaneousGesture(DragGesture(minimumDistance: 16, coordinateSpace: .global)
+                    .onEnded { value in
+                        guard height >= layout.rowHeight, !drag.editing,
+                              LCHomePull.opens(value.translation, predicted: value.predictedEndTranslation) else { return }
+                        beginSearch()
+                    })
+            LCHomePageControl(plan: plan, style: style, darkInk: darkInk, editing: drag.editing,
+                              activity: activity, selection: selection, search: beginSearch)
                 .frame(maxWidth: .infinity)
                 .overlay {
                     if !topControls && drag.editing && openFolder == nil { editBar }
                 }
                 .zIndex(1)
-                if showDock { dock(apps, metrics: dockMetrics, pages: plan.count) }
-            }
+            if showDock { dock(apps, metrics: dockMetrics, pages: plan.count) }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
     }
@@ -301,7 +295,7 @@ struct LCHomeView: View {
                                     suffix: commands.map { "command/" + $0.rawValue })
             let tiles = LazyVGrid(columns: columns, alignment: .center, spacing: 0) {
                 ForEach(items) { app in
-                    tile(app, apps: apps, size: layout.icon, showName: names || searching, pages: count)
+                    tile(app, apps: apps, size: layout.icon, showName: names, pages: count)
                         .frame(height: row, alignment: .top)
                 }
                 ForEach(commands, id: \.self) { command in
@@ -316,7 +310,7 @@ struct LCHomeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             // Only real apps/folders are drop targets. Dropping on either
             // command appends the dragged tile ahead of this fixed pair.
-            .background(LCHomeDropArea(drag: drag, zone: .grid, slots: slots, enabled: !searching))
+            .background(LCHomeDropArea(drag: drag, zone: .grid, slots: slots))
             Group {
                 if height < layout.rowHeight {
                     ScrollView { tiles }
@@ -326,7 +320,7 @@ struct LCHomeView: View {
             }
         }
         return LCHomeNativePages(selection: selection, activity: activity, drag: drag,
-                                 plan: plan, width: width, searching: searching, darkInk: darkInk,
+                                 plan: plan, width: width,
                                  canPan: height >= layout.rowHeight, source: source)
         .padding(.top, -top)
         .onChange(of: count) { newCount in page = min(page, newCount - 1) }
@@ -335,13 +329,11 @@ struct LCHomeView: View {
             page = min(page, count - 1)
         }
         .onChange(of: layout.capacity) { capacity in
-            if !searching && previousCapacity > 0 {
+            if previousCapacity > 0 {
                 page = layout.pageKeepingFirstItem(page, previousCapacity: previousCapacity, count: plan.itemCount)
             }
             previousCapacity = capacity
         }
-        // Keep keyboard-driven layout changes local to search results.
-        .id(searching)
     }
 
     private var darkInk: Bool {
@@ -431,12 +423,14 @@ struct LCHomeView: View {
                     if pinned && showDock { change(apps) { $0.togglePin(folder.id) } }
                     else { ungroup = folder }
                 }))
+            // The animated card replaces this thumbnail until it lands.
+            .opacity(openFolder == folder.id ? 0 : 1)
             .transition(reduceMotion ? .identity : .scale(scale: 0.75).combined(with: .opacity))
         }
     }
 
     private func appTile(_ app: Item, apps: Content, size: CGFloat, showName: Bool,
-                         site: LCHomeDragSite) -> some View {
+                         site: LCHomeDragSite?) -> some View {
         let pinned = apps.pins.contains(app.id)
         let remove: (() -> Void)?
         if let parent = apps.placement.containing(app.id) {
@@ -449,7 +443,7 @@ struct LCHomeView: View {
         } else { remove = nil }
         let pin = LCHomePin(showDock: showDock, pinned: pinned,
                             enabled: pinned || apps.pins.count < LCHomeDock.limit,
-                            site: searching ? nil : site, takeOut: remove) {
+                            site: site, takeOut: remove) {
             change(apps) { $0.togglePin(app.id) }
         }
         let minus: (() -> Void)?
@@ -494,8 +488,8 @@ struct LCHomeView: View {
     private func caption(_ title: String) -> some View {
         Text(verbatim: title)
             .font(.system(size: 12, weight: .medium))
-            .foregroundColor(darkInk && openFolder == nil ? .black : .white)
-            .shadow(color: darkInk && openFolder == nil ? .white.opacity(0.42) : .black.opacity(0.82), radius: 2, y: 1)
+            .foregroundColor(darkInk && openFolder == nil && !searching ? .black : .white)
+            .shadow(color: darkInk && openFolder == nil && !searching ? .white.opacity(0.42) : .black.opacity(0.82), radius: 2, y: 1)
             .lineLimit(1)
             .minimumScaleFactor(0.82)
             .padding(.horizontal, 2)
@@ -650,38 +644,155 @@ struct LCHomeView: View {
         }
     }
 
-    private var searchField: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-            TextField("lc.home.search".loc, text: $query)
-                .focused($focus)
-                .accessibilityIdentifier("home.searchField")
-                .textInputAutocapitalization(.never)
-                .disableAutocorrection(true)
-                .submitLabel(.search)
-                .onSubmit { focus = false }
-            if !query.isEmpty {
-                Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                    .frame(width: 36, height: 44)
-                    .accessibilityLabel("lc.home.clear".loc)
-            }
-            Button("lc.common.cancel".loc) { closeSearch() }
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("home.cancelSearch")
-        }
-        .padding(.horizontal, 14)
-        .frame(maxWidth: 550)
-        .background { LCHomeSurface(style: style, role: .field, shape: Capsule()) }
-        .padding(.horizontal, 14)
-        .onAppear { focus = true }
+    private func beginSearch() {
+        guard !searching, openFolder == nil, !drag.isDragging, phase == .active else { return }
+        if drag.editing { drag.setEditing(false); return }
+        activity.reset()
+        drag.pageMoved(ending: true)
+        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.22)) { searching = true }
     }
 
     private func closeSearch() {
         guard searching else { return }
+        drag.pageMoved(ending: true)
+        withAnimation(.easeOut(duration: reduceMotion ? 0.12 : 0.19)) { searching = false }
+    }
+}
+
+// Search is a separate keyboard-aware layer. Typing never rebuilds the
+// underlying app pages, moves a folder, or writes to Home's page selection.
+private struct LCHomeSearchPanel<Tile: View>: View {
+    typealias Item = LCHomeItem<LCAppModel>
+    let visible: [Item]
+    let style: LCHomeLauncherStyle
+    let dismiss: () -> Void
+    let tile: (Item, CGFloat) -> Tile
+    @State private var query = ""
+    @State private var expanded = false
+    @State private var appeared = false
+    @FocusState private var focus: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    var body: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let browse = term.isEmpty
+        let results = browse ? visible.sorted {
+            ($0.model.appInfo.lastLaunched ?? .distantPast) > ($1.model.appInfo.lastLaunched ?? .distantPast)
+        } : visible.filter { $0.model.matchesHomeSearch(term) }
+        return GeometryReader { proxy in
+            let width = min(570, max(1, proxy.size.width - 36))
+            let columns = width < 288 ? 3 : 4
+            let size = min(62, max(36, (width - 16) / CGFloat(columns) * 0.72))
+            let limit = browse && !expanded ? columns : results.count
+            let shape = RoundedRectangle(cornerRadius: style == .glass ? 28 : 19, style: .continuous)
+            VStack(spacing: 10) {
+                ScrollView {
+                    VStack(spacing: 7) {
+                        if !results.isEmpty {
+                            HStack {
+                                Text(browse ? LCHomeFolderText.suggestions : "lc.home.search".loc)
+                                    .font(.subheadline).fontWeight(.semibold)
+                                Spacer()
+                                if browse && results.count > columns {
+                                    Button(expanded ? LCHomeFolderText.less : LCHomeFolderText.more) {
+                                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { expanded.toggle() }
+                                    }
+                                    .accessibilityIdentifier("home.expandSearch")
+                                    .font(.subheadline)
+                                }
+                            }
+                            .frame(minHeight: 34)
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0),
+                                                     count: columns), spacing: 16) {
+                                ForEach(results.prefix(limit)) { item in tile(item, size) }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 15)
+                            .background { LCHomeSurface(style: style, role: .field, shape: shape) }
+                        } else {
+                            Text("lc.home.none".loc).font(.headline).padding(.top, 40)
+                        }
+                    }
+                    .frame(width: width)
+                    .padding(.top, 10)
+                    .offset(y: appeared || reduceMotion ? 0 : -14)
+                    .opacity(appeared ? 1 : 0)
+                    .animation(.easeOut(duration: 0.20).delay(reduceMotion ? 0 : 0.055), value: appeared)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.clear)
+                }
+                .background(Color.clear.contentShape(Rectangle()).onTapGesture(perform: cancel))
+                .id(term)
+                searchField
+                    .frame(width: width)
+                    .scaleEffect(x: appeared || reduceMotion ? 1 : 0.32, y: appeared || reduceMotion ? 1 : 0.72)
+                    .offset(y: appeared || reduceMotion ? 0 : -48)
+                    .animation(.timingCurve(0.18, 0.58, 0.32, 1, duration: 0.26), value: appeared)
+            }
+            .padding(.bottom, 7)
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .background {
+            ZStack {
+                if opaque { Color(white: 0.14) }
+                else {
+                    Rectangle().fill(.regularMaterial)
+                    Color.black.opacity(0.12)
+                }
+            }
+            .ignoresSafeArea()
+            .onTapGesture(perform: cancel)
+        }
+        .foregroundColor(.white)
+        .environment(\.colorScheme, .dark)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape, cancel)
+        .onAppear { appeared = true; focus = true }
+    }
+
+    private func cancel() {
         focus = false
-        searching = false
-        query = ""
-        page = pageBeforeSearch
+        dismiss()
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                TextField("lc.home.search".loc, text: $query)
+                    .focused($focus)
+                    .accessibilityIdentifier("home.searchField")
+                    .textInputAutocapitalization(.never)
+                    .disableAutocorrection(true)
+                    .submitLabel(.search)
+                    .onSubmit { focus = false }
+                if !query.isEmpty {
+                    Button { query = ""; focus = true } label: { Image(systemName: "xmark.circle.fill") }
+                        .frame(width: 32, height: 44)
+                        .accessibilityLabel("lc.home.clear".loc)
+                        .accessibilityIdentifier("home.clearSearch")
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            .background {
+                LCHomeSurface(style: style, role: .field,
+                              shape: RoundedRectangle(cornerRadius: style == .glass ? 22 : 14, style: .continuous))
+            }
+            Button(action: cancel) {
+                if style == .glass {
+                    Image(systemName: "xmark").font(.body.weight(.medium))
+                        .frame(width: 44, height: 44)
+                        .background { LCHomeSurface(style: style, role: .field, shape: Circle()) }
+                } else {
+                    Text("lc.common.cancel".loc).frame(minHeight: 44)
+                }
+            }
+            .accessibilityIdentifier("home.cancelSearch")
+            .accessibilityLabel("lc.common.cancel".loc)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -704,7 +815,7 @@ struct LCHomeShortcutIcon: View {
 }
 
 // The page source is created by the parent only when its content changes.
-// Keep native paging for search, vertically scrolling layouts and assistive
+// Keep native paging for vertically scrolling layouts and assistive
 // navigation. The normal launcher uses a single interruptible layer animation.
 private struct LCHomeNativePages: View {
     @ObservedObject var selection: LCHomeSelection
@@ -712,8 +823,6 @@ private struct LCHomeNativePages: View {
     let drag: LCHomeDrag
     let plan: LCHomePages
     let width: CGFloat
-    let searching: Bool
-    let darkInk: Bool
     let canPan: Bool
     let source: LCHomePageSource
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -724,7 +833,7 @@ private struct LCHomeNativePages: View {
     var body: some View {
         let count = plan.count
         let page = min(max(selection.page, 0), count - 1)
-        if count > 1 && canPan && !searching && !reduceMotion && !voiceOver {
+        if count > 1 && canPan && !reduceMotion && !voiceOver {
             LCHomePageTrack(source: source, selection: selection, activity: activity, drag: drag,
                             count: count, page: page, rtl: direction == .rightToLeft, active: phase == .active)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -734,13 +843,7 @@ private struct LCHomeNativePages: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
             .modifier(LCHomeSwipeObserver(activity: activity, drag: drag, page: page,
-                                          count: searching ? 0 : count, width: width))
-            .overlay(alignment: .bottom) {
-                if searching && count > 1 {
-                    LCHomePageDots(plan: plan, current: page, ink: darkInk ? .black : .white)
-                        .allowsHitTesting(false)
-                }
-            }
+                                          count: count, width: width))
         }
     }
 }

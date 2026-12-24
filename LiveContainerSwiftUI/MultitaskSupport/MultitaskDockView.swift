@@ -630,12 +630,12 @@ class AppInfoProvider {
     }
     
     // Find and bring corresponding multitask view to front
-    func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil) -> Bool {
+    func bringMultitaskViewToFront(uuid: String, from center: CGPoint? = nil, homeIcon: UIView? = nil) -> Bool {
         guard let view = apps.first(where: { $0.appUUID == uuid })?.view else { return false }
         attachHost()
         guard let window = view.window, window === keyWindow else { return false }
         passURLSchemeToView(view)
-        animateViewAppearance(view, from: center, in: window)
+        animateViewAppearance(view, from: center, in: window, homeIcon: homeIcon)
         return true
     }
 
@@ -648,7 +648,7 @@ class AppInfoProvider {
         }
     }
 
-    private func animateViewAppearance(_ view: UIView, from center: CGPoint?, in window: UIWindow) {
+    private func animateViewAppearance(_ view: UIView, from center: CGPoint?, in window: UIWindow, homeIcon: UIView?) {
         let isHidden = view.isHidden || view.alpha < 0.1
         let decoratedVC = view._viewDelegate() as? DecoratedAppSceneViewController
         let isMaximized = decoratedVC?.isMaximized ?? false
@@ -666,6 +666,11 @@ class AppInfoProvider {
             let pipManager = PiPManager.shared!
             if let decoratedVC = view._viewDelegate(), pipManager.isPiP(withDecoratedVC: decoratedVC) {
                 pipManager.stopPiP()
+            } else if let homeIcon, LCHomeLaunch.open(view, from: homeIcon) {
+                view.isHidden = false
+                view.alpha = 1
+                bringViewToFront(view, in: window)
+                return
             } else {
                 view.transform = CGAffineTransform(scaleX: 0.1, y: 0.1)
                 view.isHidden = false
