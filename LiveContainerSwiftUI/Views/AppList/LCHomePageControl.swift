@@ -206,6 +206,7 @@ struct LCHomePageControl: View {
         get { selection.page }
         nonmutating set { selection.page = newValue }
     }
+    let interactive: Bool
     let search: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -249,11 +250,13 @@ struct LCHomePageControl: View {
         .overlay {
             // The accessibility element is the actual 44 pt UIKit control.
             // Optical layers can draw a wallpaper much larger than its bounds.
-            LCHomeBarTouch(page: current, count: plan.count, begin: {
-                activity.begin(page: current, count: plan.count, rtl: direction == .rightToLeft)
-            }, move: { activity.move($0, select: scrubToPage) },
-               end: { activity.finish(inside: $0, duration: $1, commit: scrubToPage, search: search) },
-               activate: { activity.reset(); search() }, adjust: select)
+            if interactive {
+                LCHomeBarTouch(page: current, count: plan.count, begin: {
+                    activity.begin(page: current, count: plan.count, rtl: direction == .rightToLeft)
+                }, move: { activity.move($0, select: scrubToPage) },
+                   end: { activity.finish(inside: $0, duration: $1, commit: scrubToPage, search: search) },
+                   activate: { activity.reset(); search() }, adjust: select)
+            }
         }
         .onChange(of: page) { _ in if plan.count > 1 { activity.settled() } }
         .onChange(of: plan.count) { _ in activity.reset() }

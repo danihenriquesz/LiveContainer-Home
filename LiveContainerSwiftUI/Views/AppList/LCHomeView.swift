@@ -92,6 +92,7 @@ struct LCHomeView: View {
     @AppStorage("LCHomeTheme") private var theme: LCHomeTheme = .tide
     @AppStorage("LCHomeDim") private var dim = 0.14
     @AppStorage("LCHomeNames") private var names = true
+    @AppStorage("darkModeIcon", store: LCUtils.appGroupUserDefault) private var darkIcons = false
     @AppStorage("LCHomeLarge") private var large = false
     @StateObject private var board = LCHomeBoard()
     @State private var session: LCHomeFolderSession?
@@ -268,7 +269,7 @@ struct LCHomeView: View {
                         beginSearch()
                     })
             LCHomePageControl(plan: plan, style: style, darkInk: darkInk, editing: drag.editing,
-                              activity: activity, selection: selection, search: beginSearch)
+                              activity: activity, selection: selection, interactive: !searching, search: beginSearch)
                 .frame(maxWidth: .infinity)
                 .overlay {
                     if !topControls && drag.editing && openFolder == nil { editBar }
@@ -311,7 +312,7 @@ struct LCHomeView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             // Only real apps/folders are drop targets. Dropping on either
             // command appends the dragged tile ahead of this fixed pair.
-            .background(LCHomeDropArea(drag: drag, zone: .grid, slots: slots))
+            .background(LCHomeDropArea(drag: drag, zone: .grid, slots: slots, enabled: !searching))
             Group {
                 if height < layout.rowHeight {
                     ScrollView { tiles }
@@ -324,9 +325,19 @@ struct LCHomeView: View {
             .accessibilityHidden(covered)
             .allowsHitTesting(!covered)
         }
-        return LCHomeNativePages(selection: selection, activity: activity, drag: drag,
-                                 plan: plan, width: width,
-                                 canPan: height >= layout.rowHeight, covered: covered, source: source)
+        return Group {
+            if searching {
+                // Render just the selected page under the blur. UIKit menu
+                // and app controls can remain discoverable across host trees
+                // even when SwiftUI hides an ancestor from accessibility.
+                source.make(min(max(page, 0), count - 1)).transition(.identity)
+            } else {
+                LCHomeNativePages(selection: selection, activity: activity, drag: drag,
+                                  plan: plan, width: width,
+                                  canPan: height >= layout.rowHeight, covered: covered, source: source)
+                    .transition(.identity)
+            }
+        }
         .padding(.top, -top)
         .onChange(of: count) { newCount in page = min(page, newCount - 1) }
         .onAppear {
@@ -398,8 +409,48 @@ struct LCHomeView: View {
         }, receive: { source, action in drop(source, action: action, apps: apps) })
     }
 
+    // Reuse cached artwork, never a screen capture of other open windows.
+    // Nothing here can open an app, enter edit mode or respond to VoiceOver.
+    private func backdropTile(_ entry: Content.Tile, size: CGFloat, showName: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: size * 0.224, style: .continuous)
+        return VStack(spacing: 5) {
+            switch entry {
+            case .app(let item):
+                Image(uiImage: item.model.homeIcon(darkIcons)).resizable()
+                    .frame(width: size, height: size).clipShape(shape)
+                if showName { caption(item.model.homeName) }
+            case .folder(let folder, let members):
+                let box = CGRect(x: 0, y: 0, width: size, height: size)
+                ZStack(alignment: .topLeading) {
+                    shape.fill(Color(white: 0.85, opacity: 0.32))
+                    ForEach(0..<min(9, members.count), id: \.self) { i in
+                        let r = LCHomeFolderMotion.thumbnail(i, in: box, rtl: false)
+                        Image(uiImage: members[i].model.homeIcon(darkIcons)).resizable()
+                            .frame(width: r.width, height: r.height)
+                            .clipShape(RoundedRectangle(cornerRadius: r.width * 0.224, style: .continuous))
+                            .padding(.leading, r.minX).padding(.top, r.minY)
+                    }
+                }
+                .frame(width: size, height: size)
+                if showName { caption(folder.name) }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityHidden(true)
+        .allowsHitTesting(false)
+    }
+
     @ViewBuilder private func tile(_ entry: Content.Tile, apps: Content, size: CGFloat,
                                    showName: Bool, pages: Int = 1, zone: LCHomeZone = .grid) -> some View {
+        if searching {
+            backdropTile(entry, size: size, showName: showName)
+        } else {
+            interactiveTile(entry, apps: apps, size: size, showName: showName, pages: pages, zone: zone)
+        }
+    }
+
+    @ViewBuilder private func interactiveTile(_ entry: Content.Tile, apps: Content, size: CGFloat,
+                                               showName: Bool, pages: Int, zone: LCHomeZone) -> some View {
         let site = dragSite(id: entry.id, zone: zone, apps: apps, pages: pages)
         switch entry {
         case .app(let item):
@@ -510,22 +561,25 @@ struct LCHomeView: View {
                 tile(app, apps: apps, size: metrics.icon, showName: false, pages: pages, zone: .dock)
             }
             ForEach(Array(slots.suffix(remaining)), id: \.self) { shortcut in
-                Button {
-                    switch shortcut {
-                    case .sources: perform(.tab(.sources))
-                    case .style: styleOpen = true
-                    case .list: perform(.list)
-                    case .settings: perform(.tab(.settings))
-                    }
-                } label: {
-                    LCHomeShortcutIcon(symbol: shortcut.symbol, colors: shortcut.colors, size: metrics.icon, style: style)
-                        .frame(maxWidth: .infinity)
+                let face = LCHomeShortcutIcon(symbol: shortcut.symbol, colors: shortcut.colors, size: metrics.icon, style: style)
+                    .frame(maxWidth: .infinity)
+                if searching {
+                    face.accessibilityHidden(true)
+                } else {
+                    Button {
+                        switch shortcut {
+                        case .sources: perform(.tab(.sources))
+                        case .style: styleOpen = true
+                        case .list: perform(.list)
+                        case .settings: perform(.tab(.settings))
+                        }
+                    } label: { face }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(shortcut.title)
+                    .accessibilityIdentifier("home.\(shortcut.rawValue)")
+                    .modifier(LCHomeEditingTile(flow: drag.flow, id: "shortcut/" + shortcut.rawValue,
+                                                editing: drag.editing && openFolder == nil, size: metrics.icon))
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel(shortcut.title)
-                .accessibilityIdentifier("home.\(shortcut.rawValue)")
-                .modifier(LCHomeEditingTile(flow: drag.flow, id: "shortcut/" + shortcut.rawValue,
-                                            editing: drag.editing && openFolder == nil, size: metrics.icon))
             }
         }
         .padding(.horizontal, metrics.inset)
@@ -535,30 +589,33 @@ struct LCHomeView: View {
                                rowHeight: metrics.height, side: metrics.icon, inset: metrics.inset,
                                top: (metrics.height - metrics.icon) / 2,
                                suffix: slots.suffix(remaining).map { "shortcut/" + $0.rawValue }),
-            acceptsNew: remaining > 0))
+            acceptsNew: remaining > 0, enabled: !searching))
         .background { LCHomeSurface(style: style, role: .dock, shape: shape, darkInk: darkInk) }
     }
 
-    private func commandTile(_ command: LCHomeCommand, size: CGFloat) -> some View {
+    @ViewBuilder private func commandTile(_ command: LCHomeCommand, size: CGFloat) -> some View {
         let add = command == .add
         let title = add ? "lc.home.add".loc : "lc.home.more".loc
         let colors = add
             ? [Color(red: 0.27, green: 0.91, blue: 0.59), Color(red: 0.02, green: 0.65, blue: 0.38)]
             : [Color(red: 0.47, green: 0.59, blue: 1), Color(red: 0.31, green: 0.23, blue: 0.85)]
-        return Menu {
-            if add { addOptions } else { options }
-        } label: {
-            VStack(spacing: 5) {
-                LCHomeShortcutIcon(symbol: add ? "plus" : "ellipsis", colors: colors, size: size, style: style)
-                if names { caption(title) }
-            }
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+        let face = VStack(spacing: 5) {
+            LCHomeShortcutIcon(symbol: add ? "plus" : "ellipsis", colors: colors, size: size, style: style)
+            if names { caption(title) }
         }
-        .buttonStyle(.plain)
-        .disabled(add && installing)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("home.\(command.rawValue)")
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        if searching {
+            face.accessibilityHidden(true)
+        } else {
+            Menu {
+                if add { addOptions } else { options }
+            } label: { face }
+            .buttonStyle(.plain)
+            .disabled(add && installing)
+            .accessibilityLabel(title)
+            .accessibilityIdentifier("home.\(command.rawValue)")
+        }
     }
 
     private var installStatus: some View {
