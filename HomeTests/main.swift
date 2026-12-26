@@ -3,6 +3,8 @@ import Foundation
 #if os(macOS)
 // The command-line test runner does not link UIKit's CoreGraphics overlay.
 import CoreGraphics
+// Preserve completed suites in the CI log even if the next check traps.
+setlinebuf(stdout)
 #endif
 
 let widths: [CGFloat] = [0, 248, 296, 351, 366, 406, 480, 624, 720, 988, 1310]
@@ -939,6 +941,13 @@ do {
     let box = spot.frame(in: CGRect(x: 0, y: 0, width: 430, height: 640),
                          layout: phone, margin: 18, top: 14, rtl: false)
     precondition(abs(box.midX - 118) < 1 && abs(box.width - 170) < 2)
+    for h: CGFloat in [640, 642, 648, 654] {
+        let layout = LCHomeLayout(width: 394, height: h, large: false, names: true)
+        let frame = spot.frame(in: CGRect(x: 0, y: 0, width: 430, height: h),
+                               layout: layout, margin: 18, top: 14, rtl: false)
+        precondition(abs(frame.width - 170) < 1 && frame.width == frame.height)
+        precondition(frame.maxY + 25 <= 14 + 2 * layout.rowHeight)
+    }
     let edge = CGPoint(x: box.midX + box.width * 0.32, y: box.midY)
     precondition(!spot.centered(edge, in: box, retaining: false))
     precondition(spot.centered(edge, in: box, retaining: true))

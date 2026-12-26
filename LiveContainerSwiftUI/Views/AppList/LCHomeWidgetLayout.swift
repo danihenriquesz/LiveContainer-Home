@@ -160,10 +160,13 @@ struct LCHomeWidgetGrid {
             let paired = width == 2 && layout.columns == 4
             let nudge = paired ? min(1.5, step * 0.015) * (column == 0 ? 1 : -1) : 0
             let x = margin + (CGFloat(column) + CGFloat(width) / 2) * step + nudge
-            let extensionWidth: CGFloat = paired ? min(11, step * 0.111) : 0
+            let extensionWidth: CGFloat = paired ? min(10, step * 0.10) : 0
             let cellWidth = CGFloat(width - 1) * step + min(step, layout.icon + extensionWidth)
             let cellHeight = CGFloat(height - 1) * layout.rowHeight + layout.icon
-            let h = min(cellWidth, cellHeight)
+            // The caption gap leaves two points of vertical clearance on
+            // either side of the icon pair, even between row-height steps.
+            let clearance: CGFloat = paired ? min(2, max(0, layout.rowHeight - layout.icon - 30)) : 0
+            let h = min(cellWidth, cellHeight + clearance)
             let w = width == height ? h : cellWidth
             return CGRect(x: (rtl ? rect.maxX - x : rect.minX + x) - w / 2,
                           y: rect.minY + top + CGFloat(row) * layout.rowHeight + (cellHeight - h) / 2,
