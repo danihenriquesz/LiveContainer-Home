@@ -932,9 +932,24 @@ private struct LCHomeSearchInput: UIViewRepresentable {
 
     final class Editor: UITextField, UITextFieldDelegate {
         var owner: LCHomeSearchInput?
+        private var pendingFocus = false
+
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if window != nil && owner?.focus == true { becomeFirstResponder() }
+            syncFocus()
+        }
+        func syncFocus() {
+            // Present the keyboard after SwiftUI finishes installing the field.
+            // A first-run keyboard sheet can otherwise re-enter the layout pass.
+            guard window != nil, let owner, owner.focus != isFirstResponder, !pendingFocus else { return }
+            pendingFocus = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.pendingFocus = false
+                guard self.window != nil, let current = self.owner, current.focus != self.isFirstResponder else { return }
+                if current.focus { self.becomeFirstResponder() }
+                else { self.resignFirstResponder() }
+            }
         }
         @objc func changed() { owner?.text = text ?? "" }
         func textFieldShouldReturn(_ textField: UITextField) -> Bool {
@@ -975,8 +990,7 @@ private struct LCHomeSearchInput: UIViewRepresentable {
             field.returnKeyType = key
             if field.isFirstResponder { field.reloadInputViews() }
         }
-        if focus && !field.isFirstResponder && field.window != nil { field.becomeFirstResponder() }
-        if !focus && field.isFirstResponder { field.resignFirstResponder() }
+        field.syncFocus()
     }
 
     static func dismantleUIView(_ field: Editor, coordinator: ()) {

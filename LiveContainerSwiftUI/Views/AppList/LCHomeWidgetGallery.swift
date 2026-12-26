@@ -100,17 +100,19 @@ struct LCHomeWidgetGallery: View {
         .accessibilityAction(.escape) { back() }
     }
 
-    private func choose(_ face: LCHomeWidget.Face, size: LCHomeWidget.Size = .small) {
+    // A provider row opens the first model. A featured tile opens exactly
+    // that model, including its size. Editing uses the saved model above.
+    private func choose(_ face: LCHomeWidget.Face, size: LCHomeWidget.Size? = nil) {
         focused = false
         let all = Self.choices(face)
         provider = face
-        selected = all.firstIndex { $0.0 == face && $0.1 == size } ?? 0
-        withAnimation(reduced ? nil : .easeInOut(duration: 0.23)) { detail = true }
+        selected = size.flatMap { value in all.firstIndex { $0.0 == face && $0.1 == value } } ?? 0
+        withAnimation(reduced ? nil : .spring(response: 0.37, dampingFraction: 0.89)) { detail = true }
     }
 
     private func back() {
         if modifying || !detail { close() }
-        else { withAnimation(reduced ? nil : .easeInOut(duration: 0.22)) { detail = false } }
+        else { withAnimation(reduced ? nil : .easeInOut(duration: 0.25)) { detail = false } }
     }
 
     private func symbol(_ face: LCHomeWidget.Face, side: CGFloat) -> some View {
@@ -219,7 +221,7 @@ struct LCHomeWidgetGallery: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
             }
-            if !provider.isCalendar {
+            if current.face.isCity {
                 Picker(LCHomeWidgetText.city, selection: $city) {
                     ForEach(LCHomeWidget.cities, id: \.self) { zone in
                         Text(verbatim: LCHomeWidget.cityName(zone)).tag(zone)
@@ -228,9 +230,6 @@ struct LCHomeWidgetGallery: View {
                 .pickerStyle(.menu)
                 .tint(.orange)
                 .accessibilityIdentifier("home.chooseCity")
-                .opacity(current.face.isCity ? 1 : 0)
-                .allowsHitTesting(current.face.isCity)
-                .accessibilityHidden(!current.face.isCity)
             }
             HStack(spacing: 7) {
                 ForEach(variants.indices, id: \.self) { i in
@@ -240,6 +239,7 @@ struct LCHomeWidgetGallery: View {
             .padding(.vertical, 12)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(selected + 1) / \(variants.count)")
+            .accessibilityIdentifier("home.widgetPage")
             .accessibilityAdjustableAction { direction in
                 selected = min(variants.count - 1, max(0, selected + (direction == .increment ? 1 : -1)))
             }
@@ -252,7 +252,7 @@ struct LCHomeWidgetGallery: View {
             .accessibilityIdentifier("home.addWidget")
             .padding(.horizontal, 20).padding(.bottom, 12)
         }
-        .transition(.opacity)
+        .transition(reduced ? .opacity : .move(edge: .bottom))
     }
 
     @available(iOS 17, *)
@@ -262,22 +262,32 @@ struct LCHomeWidgetGallery: View {
         })
         return GeometryReader { space in
             let width = space.size.width
-            let stride = width * (provider.isCalendar ? 0.91 : 0.625)
+            let stride = width * (provider.isCalendar ? 0.91 : 0.665)
             let inset = (width - stride) / 2
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 0) {
-                    ForEach(variants.indices, id: \.self) { index in
-                        let option = variants[index]
-                        samplePage(widget(option), active: selected == index, screen: width)
-                            .frame(width: stride, height: space.size.height)
-                            .id(index)
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(spacing: 0) {
+                        ForEach(variants.indices, id: \.self) { index in
+                            let option = variants[index]
+                            samplePage(widget(option), active: selected == index, screen: width)
+                                .frame(width: stride, height: space.size.height)
+                                .id(index)
+                        }
                     }
+                    .scrollTargetLayout()
                 }
-                .scrollTargetLayout()
+                .safeAreaPadding(.horizontal, inset)
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+                .scrollPosition(id: selection, anchor: .center)
+                .onAppear {
+                    guard selected != 0 else { return }
+                    // Settle an existing widget or featured tile before the
+                    // sheet slides up, without animating through earlier faces.
+                    var tx = Transaction(animation: nil)
+                    tx.disablesAnimations = true
+                    withTransaction(tx) { reader.scrollTo(selected, anchor: .center) }
+                }
             }
-            .safeAreaPadding(.horizontal, inset)
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
-            .scrollPosition(id: selection, anchor: .center)
         }
     }
 

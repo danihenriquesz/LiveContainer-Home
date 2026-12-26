@@ -43,6 +43,9 @@ if ! xcodebuild build-for-testing "${args[@]}" COMPILER_INDEX_STORE_ENABLE=NO > 
     exit 1
 fi
 wait "$bootpid" || { tail -10 boot.log; exit 1; }
+# A new simulator can block the second keyboard presentation with the
+# QuickPath onboarding sheet. Keep the software keyboard and real text input.
+xcrun simctl spawn "$phone" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool YES
 bundle=org.example.HomeCheck.Launcher
 xcrun simctl ui "$phone" appearance dark
 test -s Products/Build/Products/Debug-iphonesimulator/Launcher.app/default.metallib

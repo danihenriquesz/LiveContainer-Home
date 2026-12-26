@@ -657,14 +657,38 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(oldFrame.midX, tile(2).frame.midX, accuracy: 2)
     }
 
-    func testWidgetGalleryAndRestore() {
-        start(["-one"])
-        let initial = folder.frame
+    private func openWidgetGallery() {
         let blank = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.59))
         blank.press(forDuration: 0.8)
         checkMenuAtCenter(control("edit"), action: "Add Widget")
+        XCTAssertTrue(control("widgetSearch").waitForExistence(timeout: 6))
+    }
+
+    private func expectClockPreview(_ name: String, page: Int) {
+        let preview = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "home.widgetPreview", name)).firstMatch
+        XCTAssertTrue(preview.waitForExistence(timeout: 6))
+        XCTAssertEqual(control("widgetPage").label, "\(page) / 10")
+        XCTAssertEqual(preview.frame.midX, app.frame.midX, accuracy: 3)
+    }
+
+    func testWidgetDigitalSelection() {
+        start(["-one"])
+        openWidgetGallery()
+        center(control("provider.clock")).tap()
+        let add = control("addWidget")
+        XCTAssertTrue(add.waitForExistence(timeout: 6))
+        expectClockPreview("Clock Digital", page: 1)
+        center(add).tap()
+        XCTAssertTrue(control("widget.digital").waitForExistence(timeout: 6))
+        XCTAssertFalse(control("widget.clock").exists)
+        picture("HomeDigital")
+    }
+
+    func testWidgetGalleryAndRestore() {
+        start(["-one"])
+        let initial = folder.frame
+        openWidgetGallery()
         let field = control("widgetSearch")
-        XCTAssertTrue(field.waitForExistence(timeout: 6))
         picture("WidgetGallery")
         field.tap()
         field.typeText("clo")
@@ -674,7 +698,14 @@ final class LauncherTests: XCTestCase {
         center(clock).tap()
         let add = control("addWidget")
         XCTAssertTrue(add.waitForExistence(timeout: 6))
+        expectClockPreview("Clock Digital", page: 1)
         picture("WidgetCarousel")
+        // Move from Digital to Clock I with an actual horizontal gesture.
+        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.79, dy: 0.54))
+        let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.22, dy: 0.54))
+        from.press(forDuration: 0.04, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
+        expectClockPreview("Clock I", page: 2)
+        picture("WidgetAnalog")
         center(add).tap()
         let widget = control("widget.clock")
         XCTAssertTrue(widget.waitForExistence(timeout: 6))
@@ -693,6 +724,10 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(widget.frame.midX, frame.midX, accuracy: 2)
         XCTAssertEqual(widget.frame.midY, frame.midY, accuracy: 2)
         XCTAssertFalse(widget.frame.intersects(folder.frame))
+        center(widget).tap()
+        XCTAssertTrue(add.waitForExistence(timeout: 6))
+        expectClockPreview("Clock I", page: 2)
+        picture("WidgetReopened")
     }
 
     func testGroupApps() {
