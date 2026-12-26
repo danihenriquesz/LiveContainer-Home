@@ -480,9 +480,13 @@ struct LCHomeView: View {
                     }, ungroup: { ungroup = folder },
                     pin: { change(apps) { $0.togglePin(folder.id) } })
                     .frame(width: size, height: size)
-                    .overlay { if style == .glass { LCHomeIconRim(side: size) } }
+                    .overlay {
+                        if style == .glass {
+                            LCHomeIconRim(side: size)
+                                .modifier(LCHomeLandingRim(flow: drag.flow, id: folder.id))
+                        }
+                    }
                     .shadow(color: .black.opacity(0.13), radius: 3, y: 1)
-                    .modifier(LCHomeLandingFace(flow: drag.flow, id: folder.id))
                 if showName { caption(folder.name) }
             }
             .frame(maxWidth: .infinity)

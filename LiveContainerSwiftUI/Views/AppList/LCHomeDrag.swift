@@ -292,8 +292,8 @@ final class LCHomeReflow: ObservableObject {
     }
 }
 
-// The title can reappear while the two images are still folding in.
-struct LCHomeLandingFace: ViewModifier {
+// Only the decorative glass rim is drawn by SwiftUI during landing.
+struct LCHomeLandingRim: ViewModifier {
     @ObservedObject var flow: LCHomeReflow
     let id: String
     func body(content: Content) -> some View {
@@ -613,6 +613,9 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
 
     func register(_ icon: LCHomeDragControl) {
         controls.add(icon)
+        if let folder = icon as? LCHomeFolderIcon {
+            folder.coverArtwork(flow.landingFolder != nil && folder.site?.id == flow.landingFolder)
+        }
         if let window = icon.window, hold.view !== window { window.addGestureRecognizer(hold) }
     }
 
@@ -745,13 +748,23 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         edge = 0
     }
 
+    // SwiftUI can commit its next opacity update a frame after UIKit has
+    // removed the temporary plate. Swap both faces on the main thread now.
+    // A folder mounted later reads the same state in updateUIView.
+    private func setLandingFolder(_ id: String?) {
+        flow.landingFolder = id
+        for case let folder as LCHomeFolderIcon in controls.allObjects {
+            folder.coverArtwork(id != nil && folder.site?.id == id)
+        }
+    }
+
     private func stopLanding() {
         guard landingPlate != nil else { return }
+        setLandingFolder(nil)
         landingPlate?.removeFromSuperview()
         landingImage?.removeFromSuperview()
         landingPlate = nil
         landingImage = nil
-        flow.landingFolder = nil
         flow.shift([:], animated: false)
     }
 
@@ -920,7 +933,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
 
         landingPlate = plate
         landingImage = token.lifted
-        flow.landingFolder = result
+        setLandingFolder(result)
         flow.shift(slots.groupOffsets(displayed: target.order, source: source, target: id,
                                       earlier: earlier, in: rect, rtl: token.rtl), animated: false)
         // Let SwiftUI place the new indices before releasing their offsets.
@@ -932,7 +945,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             guard let self, let plate, self.landingPlate === plate else { return }
             self.landingPlate = nil
             self.landingImage = nil
-            self.flow.landingFolder = nil
+            self.setLandingFolder(nil)
         }
         return true
     }

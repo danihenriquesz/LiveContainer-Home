@@ -21,8 +21,8 @@ final class LauncherTests: XCTestCase {
             .withOffset(CGVector(dx: frame.midX, dy: frame.midY))
     }
 
-    func picture(_ name: String) {
-        let frame = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+    func picture(_ name: String, from screenshot: XCUIScreenshot? = nil) {
+        let frame = XCTAttachment(screenshot: screenshot ?? XCUIScreen.main.screenshot())
         frame.name = name
         frame.lifetime = .keepAlways
         add(frame)
@@ -30,8 +30,8 @@ final class LauncherTests: XCTestCase {
     // A badge disappearing is not evidence that the icon stopped. Read
     // rendered pixels from fixed screen rectangles, not the accessibility
     // frames, which stay unchanged during a presentation-layer animation.
-    private func rendered(_ boxes: [CGRect]) -> [[UInt8]] {
-        guard let screen = XCUIScreen.main.screenshot().image.cgImage else {
+    private func rendered(_ boxes: [CGRect], from screenshot: XCUIScreenshot? = nil) -> [[UInt8]] {
+        guard let screen = (screenshot ?? XCUIScreen.main.screenshot()).image.cgImage else {
             XCTFail("No screen image")
             return []
         }
@@ -631,9 +631,29 @@ final class LauncherTests: XCTestCase {
 
     func testGroupApps() {
         start()
+        let destination = tile(2).frame
         center(tile(2)).press(forDuration: 0.65, thenDragTo: center(tile(3)), withVelocity: .slow, thenHoldForDuration: 0.35)
-        picture("Grouped")
+        // The title and accessibility button can exist with an empty face.
+        // Check the white book and leaf in the two miniature cells, both
+        // at handoff and once the separate landing views have disappeared.
+        func checkArtwork(_ name: String) {
+            let shot = XCUIScreen.main.screenshot()
+            picture(name, from: shot)
+            guard let pixels = rendered([destination], from: shot).first, pixels.count == 4096 else {
+                XCTFail("Missing folder screenshot")
+                return
+            }
+            for x in [6, 24] {
+                var bright = 0
+                for row in 4..<60 {
+                    for column in x..<(x + 16) where pixels[row * 64 + column] > 213 { bright += 1 }
+                }
+                XCTAssertGreaterThan(bright, 2, "Missing thumbnail at x=\(x) in \(name)")
+            }
+        }
+        checkArtwork("Grouped")
         XCTAssertEqual(app.buttons.matching(identifier: "home.folder").count, 2)
+        checkArtwork("GroupedAtRest")
     }
 
     func testAddToFolder() {

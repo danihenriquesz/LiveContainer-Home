@@ -25,27 +25,37 @@ enum LCHomeFolderText {
 // The closed folder itself is the drag source. Its nine icon views are also
 // used to build the lifted preview, with no snapshot of a transparent overlay.
 final class LCHomeFolderIcon: LCHomeDragControl {
+    private let face = UIView()
     private let thumbnails = (0..<9).map { _ in UIImageView() }
     private(set) var memberCount = 0
     var open: ((Bool, CGRect) -> Void)?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        backgroundColor = UIColor(white: 0.85, alpha: 0.32)
-        layer.cornerCurve = .continuous
-        layer.borderWidth = 0.6
-        layer.borderColor = UIColor.white.withAlphaComponent(0.26).cgColor
+        face.isUserInteractionEnabled = false
+        face.accessibilityElementsHidden = true
+        face.backgroundColor = UIColor(white: 0.85, alpha: 0.32)
+        face.layer.cornerCurve = .continuous
+        face.layer.borderWidth = 0.6
+        face.layer.borderColor = UIColor.white.withAlphaComponent(0.26).cgColor
+        addSubview(face)
         isAccessibilityElement = true
         accessibilityTraits = .button
         for image in thumbnails {
             image.contentMode = .scaleAspectFill
             image.layer.cornerCurve = .continuous
             image.clipsToBounds = true
-            addSubview(image)
+            face.addSubview(image)
         }
         addTarget(self, action: #selector(activate), for: .touchUpInside)
     }
     required init?(coder: NSCoder) { nil }
+
+    // Keep the control, its title and its hit target in place. UIKit swaps
+    // only the artwork in the same transaction that removes the flying icon.
+    func coverArtwork(_ covered: Bool) {
+        if face.isHidden != covered { face.isHidden = covered }
+    }
 
     func display(_ images: [UIImage?], count: Int) {
         memberCount = count
@@ -59,7 +69,8 @@ final class LCHomeFolderIcon: LCHomeDragControl {
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width
-        layer.cornerRadius = w * 0.224
+        face.frame = bounds
+        face.layer.cornerRadius = w * 0.224
         let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
         for (i, image) in thumbnails.enumerated() {
             image.frame = LCHomeFolderMotion.thumbnail(i, in: bounds, rtl: rtl)
@@ -96,6 +107,7 @@ struct LCHomeFolderPreview: UIViewRepresentable {
 
     func updateUIView(_ icon: LCHomeFolderIcon, context: Context) {
         icon.site = site
+        icon.coverArtwork(flow.landingFolder == folder.id)
         icon.open = open
         icon.accessibilityLabel = "\(LCHomeFolderText.folder), \(folder.name), \(members.count)"
         icon.accessibilityIdentifier = "home.folder"
