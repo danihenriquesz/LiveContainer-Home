@@ -395,13 +395,17 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         var ids: [String] { [site.id] + extra }
         private let badge = UILabel()
         private var cards = [UIImageView]()
+        // The visible fan is capped at five layers. Keep the remaining
+        // small thumbnails for the individual flights on release.
+        private var artwork = [UIImage]()
         private var lastPoint: CGPoint?
         private var collapse: DispatchWorkItem?
         private var fan = CGSize.zero
 
         func append(_ icon: LCHomeIcon, id: String) {
             extra.append(id)
-            let thumb = UIImageView(image: icon.artwork())
+            artwork.append(icon.artwork())
+            let thumb = UIImageView(image: artwork.last)
             thumb.bounds = lifted.bounds
             thumb.center = icon.convert(CGPoint(x: icon.bounds.midX, y: icon.bounds.midY), to: lifted)
             thumb.layer.cornerCurve = .continuous
@@ -490,7 +494,8 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             lifted = UIView(frame: frame)
             lifted.isUserInteractionEnabled = false
             lifted.accessibilityElementsHidden = true
-            let image = UIImageView(image: control.artwork())
+            artwork.append(control.artwork())
+            let image = UIImageView(image: artwork.last)
             image.frame = lifted.bounds
             image.contentMode = .scaleAspectFill
             image.layer.cornerCurve = .continuous
@@ -543,7 +548,8 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             }
             if !UIAccessibility.isReduceMotionEnabled {
                 UIView.animate(withDuration: 0.14, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) {
-                    self.lifted.transform = CGAffineTransform(scaleX: 1.11, y: 1.11)
+                    let scale: CGFloat = site.widget == nil ? 1.10 : 1.045
+                    self.lifted.transform = CGAffineTransform(scaleX: scale, y: scale)
                 }
             }
         }
@@ -653,6 +659,30 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             }
         }
 
+        func separate(in overlay: UIView) -> [UIImageView] {
+            collapse?.cancel()
+            removeEmphasis(immediate: true)
+            let parent = lifted.layer.presentation() ?? lifted.layer
+            let fallback = lifted.convert(lifted.bounds, to: overlay)
+            return artwork.enumerated().map { index, image in
+                let view = UIImageView(image: image)
+                let cardIndex = index - (artwork.count - cards.count)
+                var start = fallback
+                if cards.indices.contains(cardIndex) {
+                    let card = cards[cardIndex]
+                    let p = card.layer.presentation()?.position ?? card.center
+                    start.origin.x += (p.x - parent.bounds.midX) * fallback.width / max(parent.bounds.width, 1)
+                    start.origin.y += (p.y - parent.bounds.midY) * fallback.height / max(parent.bounds.height, 1)
+                }
+                view.frame = start
+                view.layer.cornerCurve = .continuous
+                view.layer.cornerRadius = start.width * 0.224
+                view.clipsToBounds = true
+                overlay.addSubview(view)
+                return view
+            }
+        }
+
         func finish(accepted: Bool, immediately: Bool = false, onLanding: (() -> Void)? = nil) {
             settleStack()
             removeEmphasis(immediate: immediately)
@@ -663,10 +693,11 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                 return
             }
             let target = accepted ? (landing ?? view.center) : origin
-            UIView.animate(withDuration: accepted ? 0.24 : 0.17, delay: 0,
+            UIView.animate(withDuration: accepted ? (site.widget == nil ? 0.26 : 0.35) : 0.19, delay: 0,
                            usingSpringWithDamping: 0.89, initialSpringVelocity: 0,
                            options: [.beginFromCurrentState, .allowUserInteraction]) {
                 view.center = target
+                view.alpha = 1
                 view.transform = .identity
                 view.layer.shadowOpacity = 0
                 if onLanding == nil { view.alpha = 0 }
@@ -720,6 +751,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     private var groupWork: DispatchWorkItem?
     private var vacancyWork: DispatchWorkItem?
     private var vacancySince: TimeInterval?
+    private weak var stackOverlay: UIView?
     private weak var landingPlate: UIView?
     private weak var landingImage: UIView?
     private var lastAction: LCHomeDrop?
@@ -810,6 +842,9 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             let dy = point.y - token.start.y
             if !token.moving && dx * dx + dy * dy >= (editing ? 25 : 81) {
                 token.moving = true
+                if !UIAccessibility.isReduceTransparencyEnabled {
+                    UIView.animate(withDuration: 0.11) { token.lifted.alpha = 0.89 }
+                }
                 token.removeEmphasis()
                 flow.lifted = token.site.id
                 setEditing(true)
@@ -829,6 +864,10 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                        settleGroup(id, target: target, token: token, window: window) { return }
                     if let target, !target.frame.isEmpty {
                         token.landing = CGPoint(x: target.frame.midX, y: target.frame.midY)
+                    }
+                    if !token.extra.isEmpty && !UIAccessibility.isReduceMotionEnabled {
+                        settleStack(token, target: target, window: window)
+                        return
                     }
                     // Keep a single visible icon until its spring lands.
                     // An interrupted or newer drag takes precedence.
@@ -913,6 +952,13 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     }
 
     private func stopLanding() {
+        if let overlay = stackOverlay {
+            stackOverlay = nil
+            overlay.removeFromSuperview()
+            flow.stacked = []
+            flow.lifted = nil
+            flow.shift([:], animated: false)
+        }
         guard landingPlate != nil else { return }
         setLandingFolder(nil)
         landingPlate?.removeFromSuperview()
@@ -962,11 +1008,11 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         }
     }
 
-    private func reset(commit: Bool = false, settling: Bool = false) {
+    private func reset(commit: Bool = false, settling: Bool = false, keepStack: Bool = false) {
         cancelTurn()
         active?.exitWork?.cancel()
         if flow.extracted != nil { flow.extracted = nil }
-        if !flow.stacked.isEmpty { flow.stacked = [] }
+        if !keepStack && !flow.stacked.isEmpty { flow.stacked = [] }
         clearGroup()
         preview = nil
         flow.shift([:], animated: !commit)
@@ -1108,6 +1154,80 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         feedback.selectionChanged()
         folderPlate = plate
         flow.grouping = id
+    }
+
+    // A stack can wrap around widgets, cross a row or span pages. Resolve
+    // destinations from the committed grid, never from the one-gap preview.
+    private func settleStack(_ token: Token, target: Target?, window: UIWindow) {
+        let overlay = UIView(frame: window.bounds)
+        overlay.isUserInteractionEnabled = false
+        overlay.accessibilityElementsHidden = true
+        window.addSubview(overlay)
+        stackOverlay = overlay
+        let images = token.separate(in: overlay)
+        let ids = token.ids
+        let rtl = token.rtl
+        let fallback = target?.frame
+        let zone = target?.area?.zone ?? token.site.zone
+        var origins = [String: CGPoint]()
+        if let area = target?.area, let slots = area.slots {
+            let rect = area.convert(area.bounds, to: overlay)
+            for (i, id) in (slots.ids + slots.suffix).enumerated() where !ids.contains(id) {
+                let frame = slots.frame(i, in: rect, rtl: rtl)
+                let offset = flow.offsets[id] ?? .zero
+                origins[id] = CGPoint(x: frame.midX + offset.width, y: frame.midY + offset.height)
+            }
+        }
+        reset(commit: true, settling: true, keepStack: true)
+        if let target { _ = token.site.receive(ids, target.action) }
+        token.lifted.removeFromSuperview()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.022) { [weak self, weak overlay] in
+            guard let self, let overlay, self.stackOverlay === overlay else {
+                overlay?.removeFromSuperview()
+                return
+            }
+            var frames = [String: CGRect]()
+            for area in self.pages.allObjects where area.window === overlay.window && area.zone == zone {
+                guard let slots = area.slots else { continue }
+                let rect = area.convert(area.bounds, to: overlay)
+                for (i, id) in (slots.ids + slots.suffix).enumerated() {
+                    let frame = slots.frame(i, in: rect, rtl: rtl)
+                    if frames[id] == nil || frame.intersects(overlay.bounds) { frames[id] = frame }
+                }
+            }
+            var shifts = [String: CGSize]()
+            for (id, point) in origins {
+                guard let frame = frames[id], frame.intersects(overlay.bounds) else { continue }
+                shifts[id] = CGSize(width: point.x - frame.midX, height: point.y - frame.midY)
+            }
+            self.flow.shift(shifts, animated: false)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.016) { [weak self, weak overlay] in
+                guard let self, let overlay, self.stackOverlay === overlay else { return }
+                self.flow.shift([:])
+            }
+            let duration = 0.32
+            let stagger = 0.011
+            for (index, image) in images.enumerated() {
+                let end = frames[ids[index]]
+                let delay = Double(min(8, index)) * stagger
+                UIView.animate(withDuration: duration, delay: delay, usingSpringWithDamping: 0.87,
+                               initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                    if let frame = end ?? fallback, !frame.isEmpty {
+                        image.frame = frame
+                        image.layer.cornerRadius = frame.width * 0.224
+                    }
+                    if end == nil { image.alpha = 0 }
+                } completion: { [weak self, weak overlay] _ in
+                    guard index == images.count - 1 else { return }
+                    defer { overlay?.removeFromSuperview() }
+                    guard let self, let overlay, self.stackOverlay === overlay else { return }
+                    self.stackOverlay = nil
+                    self.flow.lifted = nil
+                    self.flow.stacked = []
+                }
+            }
+        }
     }
 
     private func settleGroup(_ id: String, target: Target, token: Token, window: UIWindow) -> Bool {

@@ -101,7 +101,7 @@ private struct LCHomeWidgetDrawing {
         let w = rect.width, h = rect.height
         guard min(w,h) > 0 else { return }
         let wide = w > 1.45 * h
-        let calendarPaper = dark ? UIColor(red: 0.125, green: 0.115, blue: 0.135, alpha: 1) : .white
+        let calendarPaper = dark ? UIColor(red: 0.110, green: 0.110, blue: 0.118, alpha: 1) : .white
         let paper = face.isCalendar ? calendarPaper :
             (face == .digital || face == .world ? UIColor(white: 0.085, alpha: 1) :
              UIColor(white: dark ? 0.25 : 0.64, alpha: 0.85))
@@ -302,13 +302,14 @@ private struct LCHomeWidgetDrawing {
         let today = cal.component(.day, from: now)
         let side = min(box.width, box.height)
         let weeks = (offset + range.count + 6) / 7
-        let dx = side * 0.126, dy = side * (weeks > 5 ? 0.103 : 0.121)
-        let red = UIColor(red: 1, green: 0.25, blue: 0.205, alpha: 1)
+        let dx = side * 0.126, dy = side * (weeks > 5 ? 0.103 : 0.119)
+        let red = dark ? UIColor(red: 1, green: 0.271, blue: 0.227, alpha: 1) : UIColor.systemRed
+        let muted = dark ? UIColor(red: 0.60, green: 0.60, blue: 0.625, alpha: 1) : UIColor.secondaryLabel
         let label = now.formatted(.dateTime.month(.wide)).localizedUppercase as NSString
         let font = UIFont.systemFont(ofSize: side * 0.077, weight: .semibold)
         let measured = label.size(withAttributes: [.font: font])
         let w = min(side * 0.815, measured.width)
-        text(label as String, at: CGPoint(x: box.midX - side * 0.407 + w / 2, y: box.midY - side * 0.359),
+        text(label as String, at: CGPoint(x: box.midX - side * 0.405 + w / 2, y: box.midY - side * 0.359),
              size: font.pointSize, width: w, color: red, weight: .semibold)
         let short = cal.shortStandaloneWeekdaySymbols
         let initials = cal.veryShortStandaloneWeekdaySymbols
@@ -316,15 +317,15 @@ private struct LCHomeWidgetDrawing {
             let index = (i + cal.firstWeekday - 1) % 7
             let initial = initials[index]
             let name = initials.filter { $0 == initial }.count > 1 ? String(short[index].prefix(2)) : initial
-            let p = CGPoint(x: box.midX + CGFloat(i - 3) * dx, y: box.midY - side * 0.236)
+            let p = CGPoint(x: box.midX + CGFloat(i - 3) * dx, y: box.midY - side * 0.240)
             let weekend = cal.date(byAdding: .day, value: i - offset, to: start).map { cal.isDateInWeekend($0) } ?? false
             text(name, at: p, size: side * 0.06, width: dx,
-                 color: weekend ? .secondaryLabel : ink, weight: .semibold)
+                 color: weekend ? muted : ink, weight: .medium)
         }
         for day in range {
             let index = offset + day - 1
             let p = CGPoint(x: box.midX + CGFloat(index % 7 - 3) * dx,
-                            y: box.midY - side * (weeks > 5 ? 0.126 : 0.113) + CGFloat(index / 7) * dy)
+                            y: box.midY - side * (weeks > 5 ? 0.126 : 0.114) + CGFloat(index / 7) * dy)
             if day == today {
                 red.setFill()
                 let d = min(dy, side * 0.105)
@@ -332,7 +333,7 @@ private struct LCHomeWidgetDrawing {
             }
             let weekend = cal.date(byAdding: .day, value: day - 1, to: start).map { cal.isDateInWeekend($0) } ?? false
             text(String(day), at: p, size: side * 0.065, width: dx * 0.94,
-                 color: day == today ? .white : (weekend ? .secondaryLabel : ink), weight: .semibold, mono: true)
+                 color: day == today ? .white : (weekend ? muted : ink), weight: .medium, mono: true)
         }
     }
 }

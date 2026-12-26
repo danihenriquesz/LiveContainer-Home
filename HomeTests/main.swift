@@ -882,6 +882,11 @@ do {
 
 do {
     let layout = LCHomeLayout(width: 360, height: 600, large: false, names: true)
+    let hidden = LCHomePages(layout: layout, apps: 75, primary: true, searching: false, hidden: [0, 2, 8])
+    precondition(hidden.visible == [1, 3] && hidden.physical(1) == 3 && hidden.physical(-1) == 1)
+    precondition(hidden.commands(on: hidden.physical(1)) == [.add, .more])
+    let shrunk = LCHomePages(layout: layout, apps: 4, primary: true, searching: false, hidden: [0, 2])
+    precondition(shrunk.visible == [0])
     let widget = LCHomeWidget(.square)
     let rect = CGRect(x: 0, y: 0, width: 360, height: 600)
     func move(_ delta: CGFloat, from old: LCHomeWidget, page: Int = 0, rtl: Bool = false) -> LCHomeWidget {
@@ -893,15 +898,30 @@ do {
     for rtl in [true, false] {
         precondition(move(0.54, from: widget, rtl: rtl) == widget)
         let advanced = move(0.61, from: widget, rtl: rtl)
-        precondition(advanced.column == 1 && advanced.row == 1)
+        precondition(advanced.column == 0 && advanced.row == 1)
+        let otherSide = move(1.19, from: advanced, rtl: rtl)
+        precondition(otherSide.column == 2 && otherSide.row == 1)
+        precondition(move(0.90, from: otherSide, rtl: rtl) == otherSide)
+        precondition(move(0.81, from: otherSide, rtl: rtl) == advanced)
         precondition(move(0.46, from: advanced, rtl: rtl) == advanced)
         precondition(move(0.39, from: advanced, rtl: rtl) == widget)
-        precondition(move(0.54, from: widget, page: 1, rtl: rtl).column == 1)
+        precondition(move(1.04, from: widget, page: 1, rtl: rtl).column == 2)
     }
+    var month = LCHomeWidget(.calendar, column: 1)
+    let pair = [widget, month]
+    let saved = LCHomeWidgetGrid(pair, layout: layout, itemCount: 12).resolved(pair)
+    precondition(saved[1].column == 2 && saved[1].row == 0)
+    month = saved[1]
+    var moved = widget
+    moved.row = 2
+    let next = LCHomeWidget.placing(moved, in: saved)
+    precondition(LCHomeWidgetGrid(next, layout: layout, itemCount: 12).resolved(next)[1] == month)
     print("OK: widget jitter rejection in both directions and across pages")
 }
 
 do {
+    precondition(LCHomeSearchRank.topCount(["Photos", "Phone", "Headphones"], query: "pho") == 2)
+    precondition(LCHomeSearchRank.topCount(["Garden", "Glovo"], query: "g") == 1)
     let suite = "HomeHistoryTests." + UUID().uuidString
     let store = UserDefaults(suiteName: suite)!
     defer { store.removePersistentDomain(forName: suite) }

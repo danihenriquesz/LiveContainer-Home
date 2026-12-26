@@ -216,6 +216,29 @@ final class LauncherTests: XCTestCase {
         XCTAssertFalse(control("searchField").exists)
     }
 
+    func testLongPressPageOverview() {
+        start(["-four"])
+        let search = control("search")
+        center(search).press(forDuration: 0.84)
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        XCTAssertFalse(control("searchField").exists)
+        center(search).tap()
+        let second = control("visible.1")
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        picture("PageOverview")
+        second.tap()
+        control("preview.0").tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "1 / 3")
+        center(search).tap()
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        second.tap()
+        control("preview.1").tap()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertEqual(search.value as? String, "2 / 4")
+        control("done").tap()
+    }
+
     func testOnePageBar() {
         start(["-one"])
         slideBar(55)
@@ -617,6 +640,16 @@ final class LauncherTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(control("quick.install").waitForExistence(timeout: 4))
         XCTAssertFalse(control("expandSearch").exists)
+        let suggestions = control("expandSuggestions")
+        XCTAssertTrue(suggestions.waitForExistence(timeout: 4))
+        XCTAssertTrue(tile(2).exists && tile(7).exists && tile(0).exists && tile(1).exists)
+        XCTAssertFalse(tile(3).exists)
+        let first = tile(2).frame
+        let quick = control("quick.install").frame
+        suggestions.tap()
+        XCTAssertTrue(tile(3).waitForExistence(timeout: 3))
+        XCTAssertGreaterThan(control("quick.install").frame.minY, quick.minY + 60)
+        XCTAssertEqual(first.midY, tile(2).frame.midY, accuracy: 2)
         for i in 0...7 { XCTAssertTrue(tile(i).exists) }
         XCTAssertFalse(tile(8).exists)
         XCTAssertLessThan(tile(2).frame.midX, tile(7).frame.midX)
@@ -625,6 +658,9 @@ final class LauncherTests: XCTestCase {
         XCTAssertGreaterThan(tile(3).frame.midY, tile(2).frame.midY)
         XCTAssertGreaterThan(field.frame.width, app.frame.width * 0.60)
         picture("Suggested")
+        suggestions.tap()
+        XCTAssertTrue(tile(3).waitForNonExistence(timeout: 3))
+        XCTAssertEqual(quick.minY, control("quick.install").frame.minY, accuracy: 2)
         XCTAssertTrue(tile(2).isHittable)
         XCTAssertLessThan(tile(2).frame.midX, app.frame.width / 3)
         field.typeText("nothinghere")
@@ -682,6 +718,36 @@ final class LauncherTests: XCTestCase {
         XCTAssertTrue(control("widget.digital").waitForExistence(timeout: 6))
         XCTAssertFalse(control("widget.clock").exists)
         picture("HomeDigital")
+    }
+
+    func testWidgetPairDragAndRestore() {
+        start(["-pair"])
+        let clock = control("widget.clock")
+        let month = control("widget.calendar")
+        XCTAssertTrue(clock.waitForExistence(timeout: 5))
+        XCTAssertTrue(month.waitForExistence(timeout: 5))
+        let left = clock.frame, right = month.frame
+        XCTAssertEqual(left.minY, right.minY, accuracy: 2)
+        XCTAssertLessThan(left.maxX, right.minX)
+        XCTAssertEqual(left.minX, app.frame.width - right.maxX, accuracy: 3)
+        picture("TwoWidgets")
+        let grip = center(clock)
+        grip.press(forDuration: 0.55, thenDragTo: grip.withOffset(CGVector(dx: right.midX - left.midX, dy: 202)),
+                   withVelocity: .slow, thenHoldForDuration: 0.34)
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        center(control("done")).tap()
+        XCTAssertTrue(control("done").waitForNonExistence(timeout: 5))
+        let moved = clock.frame
+        XCTAssertEqual(moved.midX, right.midX, accuracy: 3)
+        XCTAssertGreaterThan(moved.minY, right.maxY)
+        XCTAssertEqual(month.frame.minY, right.minY, accuracy: 2)
+        XCTAssertFalse(moved.intersects(folder.frame))
+        picture("MovedClock")
+        app.terminate()
+        start(["-pair", "-restore"])
+        XCTAssertTrue(clock.waitForExistence(timeout: 6))
+        XCTAssertEqual(clock.frame.midY, moved.midY, accuracy: 2)
+        XCTAssertEqual(clock.frame.midX, moved.midX, accuracy: 2)
     }
 
     func testWidgetGalleryAndRestore() {

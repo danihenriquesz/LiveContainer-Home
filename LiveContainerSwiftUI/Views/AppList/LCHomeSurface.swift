@@ -47,8 +47,8 @@ struct LCHomeSurface<S: InsettableShape>: View {
         case .dock:
             shape.fill(.ultraThinMaterial).background(shape.fill(Color.black.opacity(0.10)))
         case .folder:
-            shape.fill(.regularMaterial).environment(\.colorScheme, .dark)
-                .overlay(shape.fill(Color.white.opacity(0.08)))
+            shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
+                .overlay(shape.fill(Color(white: 0.10).opacity(0.17)))
         case .field:
             shape.fill(.regularMaterial)
         }

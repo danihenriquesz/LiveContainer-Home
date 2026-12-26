@@ -22,6 +22,7 @@ final class LCHomePageActivity: ObservableObject {
     private var swipeOrigin: Int?
     private var scrub: LCHomeScrub?
     private var idle: DispatchWorkItem?
+    private var editWork: DispatchWorkItem?
     private var hold: DispatchWorkItem?
     private let feedback = UISelectionFeedbackGenerator()
 
@@ -60,9 +61,17 @@ final class LCHomePageActivity: ObservableObject {
         settled()
     }
 
-    func begin(page: Int, count: Int, rtl: Bool) {
+    func begin(page: Int, count: Int, rtl: Bool, edit: @escaping () -> Void) {
         cancel()
         scrub = LCHomeScrub(start: page, count: count, rtl: rtl)
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, let scrub = self.scrub, !scrub.moved, !scrub.rejected else { return }
+            self.reset()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            edit()
+        }
+        editWork = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.58, execute: item)
         guard count > 1 else { return }
         feedback.prepare()
         let work = DispatchWorkItem { [weak self] in
@@ -86,6 +95,7 @@ final class LCHomePageActivity: ObservableObject {
         guard var gesture = scrub else { return }
         let previous = gesture.page
         gesture.update(x: delta.x, y: delta.y)
+        if abs(delta.x) > 6 || abs(delta.y) > 6 { editWork?.cancel() }
         scrub = gesture
         guard gesture.moved, gesture.count > 1 else { return }
         engage()
@@ -105,6 +115,8 @@ final class LCHomePageActivity: ObservableObject {
         hold?.cancel()
         hold = nil
         if gesture.moved { commit(gesture.page) }
+        editWork?.cancel()
+        editWork = nil
         scrub = nil
         preview = nil
         engaged = false
@@ -118,6 +130,8 @@ final class LCHomePageActivity: ObservableObject {
         hold = nil
         idle?.cancel()
         idle = nil
+        editWork?.cancel()
+        editWork = nil
         scrub = nil
         swipeOrigin = nil
         preview = nil
@@ -207,6 +221,7 @@ struct LCHomePageControl: View {
         nonmutating set { selection.page = newValue }
     }
     let interactive: Bool
+    let longPress: () -> Void
     let search: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -252,7 +267,7 @@ struct LCHomePageControl: View {
             // Optical layers can draw a wallpaper much larger than its bounds.
             if interactive {
                 LCHomeBarTouch(page: current, count: plan.count, begin: {
-                    activity.begin(page: current, count: plan.count, rtl: direction == .rightToLeft)
+                    activity.begin(page: current, count: plan.count, rtl: direction == .rightToLeft, edit: longPress)
                 }, move: { activity.move($0, select: scrubToPage) },
                    end: { activity.finish(inside: $0, duration: $1, commit: scrubToPage, search: search) },
                    activate: { activity.reset(); search() }, adjust: select)

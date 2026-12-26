@@ -204,6 +204,10 @@ struct LauncherFixture: App {
             let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             try? FileManager.default.removeItem(at: support.appendingPathComponent("LCHomeAppearance.v1"))
             defaults.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+            if CommandLine.arguments.contains("-pair") {
+                let pair = [LCHomeWidget(.clock), LCHomeWidget(.calendar)]
+                defaults.set(try! JSONEncoder().encode(pair), forKey: "LCHomeWidgets.v1")
+            }
             if CommandLine.arguments.contains("-ranked") {
                 let now = Date()
                 for seconds in [100.0, 60.0, 30.0] {

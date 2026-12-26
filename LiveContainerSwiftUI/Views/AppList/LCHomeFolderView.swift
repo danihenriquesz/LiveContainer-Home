@@ -10,8 +10,8 @@ enum LCHomeFolderText {
     }
     static let edit = label("edit", "Edit")
     static let suggestions = label("suggestions", "Suggested apps")
-    static let more = label("more", "Show more")
-    static let less = label("less", "Show less")
+    static let more = label("more", "Show More")
+    static let less = label("less", "Show Less")
     static let keepApps = label("keepApps", "All apps will stay on the Home Screen.")
     static let folder = label("folder", "Folder")
     static let rename = label("rename", "Rename folder")
@@ -141,29 +141,18 @@ struct LCHomeFolderPreview: UIViewRepresentable {
     }
 }
 
-// Animate the material's blur radius rather than cross-fading a sharp
-// launcher with a fully blurred duplicate. Keep the effect view opaque.
-private struct LCHomeFolderBackdrop: UIViewRepresentable {
+// Blur the launcher itself so that the open card can sample the softened
+// colours beneath it. The status area is the only layer above the wallpaper
+// that the launcher cannot convolve.
+private struct LCHomeFolderBackdrop: View {
     let showing: Bool
     let reduced: Bool
     @Environment(\.accessibilityReduceTransparency) private var opaque
 
-    final class Backdrop: UIVisualEffectView {
-        var visible = false
-        var solid = false
-    }
-
-    func makeUIView(context: Context) -> Backdrop { Backdrop(effect: nil) }
-
-    func updateUIView(_ view: Backdrop, context: Context) {
-        guard view.visible != showing || view.solid != opaque else { return }
-        view.visible = showing
-        view.solid = opaque
-        UIView.animate(withDuration: reduced ? 0.12 : (showing ? 0.205 : 0.19), delay: 0,
-                       options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseInOut]) {
-            view.effect = showing && !opaque ? UIBlurEffect(style: .systemUltraThinMaterial) : nil
-            view.backgroundColor = showing && opaque ? UIColor(white: 0.16, alpha: 1) : .clear
-        }
+    var body: some View {
+        Color(white: opaque ? 0.16 : 0)
+            .opacity(showing ? (opaque ? 1 : 0.15) : 0)
+            .animation(.easeOut(duration: reduced ? 0.12 : (showing ? 0.20 : 0.17)), value: showing)
     }
 }
 
@@ -312,8 +301,8 @@ private final class LCHomeCardController: UIViewController {
             change.toValue = NSValue(caTransform3D: closing ? small : CATransform3DIdentity)
         }
         change.timingFunction = closing
-            ? CAMediaTimingFunction(controlPoints: 0.26, 0.08, 0.35, 1)
-            : CAMediaTimingFunction(controlPoints: 0.22, 0.20, 0.15, 1)
+            ? CAMediaTimingFunction(controlPoints: 0.26, 0.08, 0.32, 1)
+            : CAMediaTimingFunction(controlPoints: 0.16, 0.40, 0.24, 1)
         change.duration = duration
         LCHomeMotion.pace(change, in: window)
         CATransaction.begin()
@@ -365,8 +354,8 @@ struct LCHomeFolderPanel<Tile: View>: View {
                     .frame(width: metrics.width * 0.956, height: metrics.titleHeight)
                     .offset(y: metrics.titleY - metrics.titleHeight / 2)
                     .opacity(showing ? 1 : 0)
-                    .animation(.linear(duration: reduceMotion ? 0.12 : (showing ? 0.195 : 0.135))
-                        .delay(showing && !reduceMotion ? 0.175 : 0), value: showing)
+                    .animation(.linear(duration: reduceMotion ? 0.12 : (showing ? 0.16 : 0.11))
+                        .delay(showing && !reduceMotion ? 0.22 : 0), value: showing)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .allowsHitTesting(!session.closing)
@@ -488,7 +477,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
         .frame(width: m.width, height: m.height)
         .clipShape(shape)
         .background {
-            shape.fill(Color(white: 0.85).opacity(0.26))
+            shape.fill(Color(white: 0.15).opacity(0.14))
                 .overlay {
                     LCHomeSurface(style: style, role: .folder, shape: shape)
                         .modifier(LCHomeFolderDetail(session: session, plate: true))

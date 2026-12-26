@@ -90,7 +90,7 @@ struct LCHomeWidgetGrid {
         func frame(in rect: CGRect, layout: LCHomeLayout, margin: CGFloat, top: CGFloat, rtl: Bool) -> CGRect {
             let step = max(1, rect.width - 2 * margin) / CGFloat(layout.columns)
             let x = margin + (CGFloat(column) + CGFloat(width) / 2) * step
-            let extensionWidth: CGFloat = width == 2 && layout.columns == 4 ? 3 : 0
+            let extensionWidth: CGFloat = width == 2 && layout.columns == 4 ? min(10, step * 0.10) : 0
             let cellWidth = CGFloat(width - 1) * step + min(step, layout.icon + extensionWidth)
             let cellHeight = CGFloat(height - 1) * layout.rowHeight + layout.icon
             let h = min(cellWidth, cellHeight)
@@ -127,7 +127,8 @@ struct LCHomeWidgetGrid {
             var page = max(0, min(widget.page, max(last, (itemCount + reserved + min(1, capacity - 1)) / capacity)))
             var candidates: [(Int, Int)] = []
             for r in 0...maxRow {
-                for c in 0...maxCol { candidates.append((r, c)) }
+                let strideWidth = layout.columns == 4 && w == 2 ? 2 : 1
+                for c in stride(from: 0, through: maxCol, by: strideWidth) { candidates.append((r, c)) }
             }
             candidates.sort { a, b in
                 let da = abs(a.0 - row) + abs(a.1 - col)
@@ -153,6 +154,19 @@ struct LCHomeWidgetGrid {
         self.occupied = blocks
         self.reserved = reserved
         self.pages = max(last + 1, layout.pages(for: itemCount + reserved))
+    }
+
+    // A moved widget wins its slot. Remember the resulting positions of
+    // displaced neighbours too, so another move cannot undo the previous one.
+    func resolved(_ widgets: [LCHomeWidget]) -> [LCHomeWidget] {
+        widgets.map { saved in
+            guard let spot = spots[saved.id] else { return saved }
+            var item = saved
+            item.page = spot.page
+            item.column = spot.column
+            item.row = spot.row
+            return item
+        }
     }
 
     func free(_ page: Int) -> [Int] {
@@ -191,7 +205,11 @@ struct LCHomeWidgetGrid {
             if samePage, let old, abs(coordinate - CGFloat(old)) < 0.58 { return old }
             return Int(coordinate.rounded())
         }
-        let column = nearest(x / step - CGFloat(w) / 2, previous?.column)
+        // On the phone a small widget occupies the left or right pair.
+        // Apply the dead band in units of *legal* landing positions.
+        let strideWidth = layout.columns == 4 && w == 2 ? 2 : 1
+        let coordinate = (x / step - CGFloat(w) / 2) / CGFloat(strideWidth)
+        let column = nearest(coordinate, previous.map { $0.column / strideWidth }) * strideWidth
         let row = nearest(y / layout.rowHeight - CGFloat(h - 1) / 2, previous?.row)
         result.column = min(layout.columns - w, max(0, column))
         result.row = min(layout.rows - h, max(0, row))

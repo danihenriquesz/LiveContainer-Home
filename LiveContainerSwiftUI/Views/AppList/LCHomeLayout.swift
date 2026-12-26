@@ -6,7 +6,7 @@ import Foundation
 import CoreGraphics
 #endif
 
-struct LCHomeLayout {
+struct LCHomeLayout: Equatable {
     let columns: Int
     let rows: Int
     let icon: CGFloat
@@ -47,29 +47,37 @@ enum LCHomeCommand: String, CaseIterable {
 }
 
 struct LCHomePages {
-    let count: Int
+    let total: Int
+    let visible: [Int]
+    var count: Int { visible.count }
+
+    // The pager deals in visible pages. Grid slots, widgets and commands
+    // always use the physical index, even while a page is hidden.
+    func physical(_ index: Int) -> Int { visible[min(max(0, index), count - 1)] }
     let itemCount: Int
     private let capacity: Int
     private let commands: [LCHomeCommand]
 
-    init(layout: LCHomeLayout, apps: Int, primary: Bool, searching: Bool, grid: LCHomeWidgetGrid? = nil) {
+    init(layout: LCHomeLayout, apps: Int, primary: Bool, searching: Bool, grid: LCHomeWidgetGrid? = nil, hidden: Set<Int> = []) {
         let buttons: [LCHomeCommand] = searching ? [] : (primary ? [.add, .more] : [.more])
         commands = buttons
         capacity = layout.capacity
         itemCount = apps + buttons.count + (grid?.reserved ?? 0)
         if let grid, !buttons.isEmpty, grid.reserved > 0 {
-            count = grid.commandPage(apps: apps, buttons: buttons.count)
+            total = grid.commandPage(apps: apps, buttons: buttons.count)
                 + (buttons.count + layout.capacity - 1) / layout.capacity
         } else {
-            count = layout.pages(for: itemCount)
+            total = layout.pages(for: itemCount)
         }
+        let included = (0..<total).filter { !hidden.contains($0) }
+        visible = included.isEmpty ? [0] : included
     }
 
     // Keep both menus together when the preceding page has one spare cell.
     // Even a single-cell split view must still provide access to both menus.
     func commands(on page: Int) -> ArraySlice<LCHomeCommand> {
-        let first = count - (commands.count + capacity - 1) / capacity
-        guard page >= first, page < count else { return [] }
+        let first = total - (commands.count + capacity - 1) / capacity
+        guard page >= first, page < total else { return [] }
         return commands.dropFirst((page - first) * capacity).prefix(capacity)
     }
 
@@ -260,8 +268,8 @@ struct LCHomeRock {
 // One geometry for preview, landing and the live folder, including RTL.
 enum LCHomeFolderMotion {
     // Seconds, not frames. The last part of the expansion is a short settle.
-    static let open = 0.375
-    static let close = 0.300
+    static let open = 0.395
+    static let close = 0.255
     static let titleHold = 0.48
     static let hover = 0.090
     static let fold = 0.91
@@ -714,6 +722,14 @@ struct LCHomeContent<Model> {
 }
 
 enum LCHomeSearchRank {
+    // When multiple names start with the typed word they share Top Hit.
+    // Preserve the single best result for very broad, one-letter queries.
+    static func topCount(_ ranked: [String], query: String) -> Int {
+        guard !ranked.isEmpty else { return 0 }
+        guard query.count >= 2 else { return 1 }
+        return max(1, ranked.prefix(4).prefix { score($0, query: query) <= 1 }.count)
+    }
+
     static func score(_ name: String, query: String) -> Int {
         let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
         if name.compare(query, options: options, locale: .current) == .orderedSame { return 0 }
