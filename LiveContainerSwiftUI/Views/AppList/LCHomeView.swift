@@ -146,7 +146,7 @@ struct LCHomeView: View {
             .padding(.bottom, showDock ? metrics.bottomPadding : (compact ? 4 : 8))
             .frame(width: proxy.size.width, height: proxy.size.height)
             .overlay(alignment: .top) {
-                if drag.editing && !searching && !receded &&
+                if drag.editing && !searching && openFolder == nil &&
                     proxy.size.height > 740 && proxy.safeAreaInsets.top >= 40 {
                     // Keep the tap center below the status-bar hit region.
                     // The grid starts 24 pt below this safe-area boundary.
@@ -275,10 +275,11 @@ struct LCHomeView: View {
                         beginSearch()
                     })
             LCHomePageControl(plan: plan, style: style, darkInk: darkInk, editing: drag.editing,
-                              activity: activity, selection: selection, interactive: !searching, search: beginSearch)
+                              activity: activity, selection: selection, interactive: !searching && openFolder == nil,
+                              search: beginSearch)
                 .frame(maxWidth: .infinity)
                 .overlay {
-                    if !topControls && drag.editing && !receded { editBar }
+                    if !topControls && drag.editing && !searching && openFolder == nil { editBar }
                 }
                 .zIndex(1)
             if showDock { dock(apps, metrics: dockMetrics, pages: plan.count) }
@@ -332,15 +333,15 @@ struct LCHomeView: View {
             .allowsHitTesting(!covered)
         }
         return Group {
-            if searching {
-                // Render just the selected page under the blur. UIKit menu
-                // and app controls can remain discoverable across host trees
-                // even when SwiftUI hides an ancestor from accessibility.
+            if covered {
+                // Render only the selected page's artwork. The folder still
+                // needs its drop geometry for an outward drag, but the live
+                // page hosts can expose buttons through a modal overlay.
                 source.make(min(max(page, 0), count - 1)).transition(.identity)
             } else {
                 LCHomeNativePages(selection: selection, activity: activity, drag: drag,
                                   plan: plan, width: width,
-                                  canPan: height >= layout.rowHeight, covered: covered, source: source)
+                                  canPan: height >= layout.rowHeight, source: source)
                     .transition(.identity)
             }
         }
@@ -407,7 +408,6 @@ struct LCHomeView: View {
     private func dragSite(id: String, zone: LCHomeZone, apps: Content, pages: Int,
                           turnInside: ((Int) -> Void)? = nil) -> LCHomeDragSite {
         LCHomeDragSite(owner: drag, id: id, zone: zone,
-            covered: openFolder != nil && (zone == .grid || zone == .dock),
             lastMember: apps.placement.containing(id)?.members.count == 1, leaveFolder: dismissFolder, turnPage: { step in
             if openFolder != nil, let turnInside { turnInside(step); return }
             guard pages > 1, !searching, openFolder == nil else { return }
@@ -450,8 +450,12 @@ struct LCHomeView: View {
 
     @ViewBuilder private func tile(_ entry: Content.Tile, apps: Content, size: CGFloat,
                                    showName: Bool, pages: Int = 1, zone: LCHomeZone = .grid) -> some View {
-        if searching {
+        if searching || openFolder != nil {
             backdropTile(entry, size: size, showName: showName)
+                .modifier(LCHomeEditingTile(flow: drag.flow, id: entry.id, editing: false, size: size))
+                // Leave the original slot clear for the expanding card.
+                .opacity(openFolder == entry.id ? 0 : 1)
+                .transition(.identity)
         } else {
             interactiveTile(entry, apps: apps, size: size, showName: showName, pages: pages, zone: zone)
         }
@@ -483,8 +487,6 @@ struct LCHomeView: View {
             }
             .frame(maxWidth: .infinity)
             .modifier(LCHomeEditingTile(flow: drag.flow, id: folder.id, editing: drag.editing && !receded, size: size))
-            // The animated card replaces this thumbnail until it lands.
-            .opacity(openFolder == folder.id ? 0 : 1)
             .transition(reduceMotion ? .identity : .scale(scale: 0.75).combined(with: .opacity))
         }
     }
@@ -903,7 +905,6 @@ private struct LCHomeNativePages: View {
     let plan: LCHomePages
     let width: CGFloat
     let canPan: Bool
-    let covered: Bool
     let source: LCHomePageSource
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -915,7 +916,7 @@ private struct LCHomeNativePages: View {
         let page = min(max(selection.page, 0), count - 1)
         if count > 1 && canPan && !reduceMotion && !voiceOver {
             LCHomePageTrack(source: source, selection: selection, activity: activity, drag: drag,
-                            count: count, page: page, rtl: direction == .rightToLeft, active: phase == .active && !covered)
+                            count: count, page: page, rtl: direction == .rightToLeft, active: phase == .active)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             TabView(selection: $selection.page) {

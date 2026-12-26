@@ -38,7 +38,6 @@ struct LCHomeDragSite {
     let owner: LCHomeDrag
     let id: String
     let zone: LCHomeZone
-    let covered: Bool
     let lastMember: Bool
     let leaveFolder: () -> Void
     let turnPage: (Int) -> Void
@@ -63,13 +62,6 @@ class LCHomeDragControl: UIControl {
 
     var site: LCHomeDragSite? {
         didSet {
-            // The page and the open folder can belong to distinct hosting
-            // controllers. Keep drop geometry alive, but expose only the
-            // frontmost controls to VoiceOver, including after extraction.
-            if oldValue?.covered != site?.covered {
-                isAccessibilityElement = site?.covered != true
-                accessibilityElementsHidden = site?.covered == true
-            }
             // Search results cannot be dragged, so retain UIKit's native hold.
             if isContextMenuInteractionEnabled != (site == nil) { isContextMenuInteractionEnabled = site == nil }
             if oldValue?.owner === site?.owner { return }
@@ -103,7 +95,7 @@ class LCHomeDragControl: UIControl {
     }
 
     func showMenu() {
-        guard window != nil, isEnabled, site?.covered != true, let menu = actions?() else { return }
+        guard window != nil, isEnabled, let menu = actions?() else { return }
         if #available(iOS 17.4, *) {
             // Use a separate menu anchor so opening it can never trigger a launch.
             let anchor = MenuAnchor(frame: bounds)
@@ -439,16 +431,26 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         func removeEmphasis(immediate: Bool = false) {
             dwell?.cancel()
             dwell = nil
-            menuPreview?.removeFromSuperview()
+            let panel = menuPreview
+            let backdrop = emphasis
+            guard panel != nil || backdrop != nil else { return }
             menuPreview = nil
-            guard let backdrop = emphasis else { return }
             emphasis = nil
-            if immediate {
-                backdrop.removeFromSuperview()
+            if immediate || UIAccessibility.isReduceMotionEnabled {
+                panel?.removeFromSuperview()
+                backdrop?.removeFromSuperview()
             } else {
-                UIView.animate(withDuration: 0.115, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
-                    backdrop.effect = nil
-                } completion: { _ in backdrop.removeFromSuperview() }
+                // The icon follows the finger immediately. Let the menu and
+                // the blur recede together, even if the lift was interrupted.
+                UIView.animate(withDuration: 0.115, delay: 0,
+                               options: [.allowUserInteraction, .beginFromCurrentState, .curveEaseOut]) {
+                    panel?.alpha = 0
+                    panel?.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
+                    backdrop?.effect = nil
+                } completion: { _ in
+                    panel?.removeFromSuperview()
+                    backdrop?.removeFromSuperview()
+                }
             }
         }
 
@@ -625,8 +627,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         guard gestureRecognizer === hold, active == nil else { return false }
         var view = touch.view
         while let current = view {
-            if let icon = current as? LCHomeDragControl, icon.site?.owner === self,
-               icon.site?.covered == false, icon.isEnabled {
+            if let icon = current as? LCHomeDragControl, icon.site?.owner === self, icon.isEnabled {
                 hold.minimumPressDuration = editing ? 0.12 : 0.37
                 candidate = icon
                 start = touch.location(in: hold.view)

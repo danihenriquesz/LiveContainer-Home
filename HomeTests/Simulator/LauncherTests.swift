@@ -505,6 +505,15 @@ final class LauncherTests: XCTestCase {
         XCTAssertGreaterThan(space, 30)
         XCTAssertLessThan(space, 53)
         picture("PinnedDock")
+        folder.tap()
+        XCTAssertTrue(tile(0).waitForExistence(timeout: 5))
+        XCTAssertFalse(tile(2).exists)
+        XCTAssertFalse(control("settings").exists)
+        XCTAssertFalse(control("search").exists)
+        offPanel()
+        XCTAssertTrue(folder.waitForExistence(timeout: 5))
+        XCTAssertTrue(tile(2).isHittable && control("settings").isHittable)
+        XCTAssertEqual(tile(2).frame.midY, pinned.midY, accuracy: 2)
     }
 
     func testRenameAndReturn() {
