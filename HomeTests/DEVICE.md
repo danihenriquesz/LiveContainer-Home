@@ -4,6 +4,11 @@ Record the build SHA, variant, OS version, device and outcome for each run. Thes
 
 | Area | Check | Expected result |
 | --- | --- | --- |
+| Widget gallery | Open Edit, Add Widget, search for Clock, swipe through the carousel and add a small face. Add Calendar by dragging a preview directly to the second page. | Both widgets update locally. Check seconds, midnight, a time zone change and return from background. No event access prompt. |
+| Widget arrangement | Move over occupied icons and page edges, resize with the grip and menu, rotate, hide names, restart and remove one widget. Repeat with VoiceOver. | Only free slots contain apps, folders and commands. The layout persists. No widget in the Dock, folders or app search. |
+| Two-finger stack | Move an app, tap ten others with a second finger and drag onto another icon. Drag several members out, then cancel a second stack by locking the phone. | The count matches the selection. No app launches, duplicates or disappears. The cancelled stack leaves the previous arrangement intact. |
+| Undo grouping | Create a folder or add to an existing one. Without tapping Done, remove all but one. Repeat after tapping Done before extraction. | In the first case the single app takes the folder slot. In the second the saved folder keeps one member. |
+| Search result | Search for a locked app, submit on the keyboard and cancel authentication. Try a partial match, complete the suggestion and use the magnifier to return. | No guest starts after cancellation. A full name ranks first. The same page reappears. |
 | First launch | Start with no guest apps, then restart with an existing library | The launcher opens first. The empty view offers installation. Existing apps retain their data. |
 | Installation | Import IPA and TIPA, open an install link, install from Sources, cancel and retry, replace a copy and install another copy | Original prompts, progress and errors appear. Both copies are independently selectable. |
 | Launch | Tap an icon, then long-press it without choosing a command | A tap opens the selected app. A long press alone opens its menu without launching. |

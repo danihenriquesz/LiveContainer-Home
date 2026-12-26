@@ -118,14 +118,9 @@ final class LauncherTests: XCTestCase {
         XCTAssertTrue(app.buttons["look.resetIcon"].exists)
         let input = app.textFields["look.name"]
         input.tap()
-        // Dismiss only the simulator's first-use QuickPath tutorial. Never
-        // accept arbitrary alerts or change the keyboard input under test.
-        let tutorial = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@",
-            "sliding your finger across the letters")).firstMatch
-        if tutorial.waitForExistence(timeout: 1.5), app.buttons["Continue"].isHittable {
-            app.buttons["Continue"].tap()
-            input.tap()
-        }
+        // Avoid a full-tree text search while the keyboard process starts.
+        // Still type through the real keyboard and verify the persisted alias.
+        Thread.sleep(forTimeInterval: 1.0)
         input.typeText("Orchard")
         picture("Editor")
         app.buttons["look.save"].tap()
@@ -253,7 +248,11 @@ final class LauncherTests: XCTestCase {
         XCTAssertTrue(control("more").waitForExistence(timeout: 6))
         slideBar(-32)
         XCTAssertTrue(folder.waitForExistence(timeout: 6))
-        folder.tap()
+        XCTAssertEqual(control("search").value as? String, "1 / 2")
+        XCTAssertTrue(app.frame.contains(folder.frame))
+        // A direct touch tests the visible folder after the strip settles,
+        // without asking AX to scroll a non-scrolling Core Animation layer.
+        center(folder).tap()
         XCTAssertTrue(control("folder.title").waitForExistence(timeout: 6))
         picture("GlassFolder")
     }

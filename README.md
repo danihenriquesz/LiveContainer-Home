@@ -1,10 +1,20 @@
 # LiveContainer Home
 
-Uma versão independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer) com um ecrã inicial para iPhone e iPad. Baseada na versão 3.8.15, revisão [5c4900e](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0). Alterações de 17, 18, 22, 23 e 24 de dezembro de 2026 distribuídas com a [licença AGPL-3.0](LICENSE).
+Uma versão independente do [LiveContainer](https://github.com/LiveContainer/LiveContainer) com um ecrã inicial para iPhone e iPad. Baseada na versão 3.8.15, revisão [5c4900e](https://github.com/LiveContainer/LiveContainer/commit/5c4900e1f20d802c043646f55c93c66dcd131db0). Alterações de 17 a 26 de dezembro de 2026 distribuídas com a [licença AGPL-3.0](LICENSE).
+
+## Widgets
+
+Mantém o dedo num espaço vazio e toca em **Editar → Adicionar widget**. Em alternativa, usa **… → Adicionar widget** na última página. Escolhe **Relógio** ou **Calendário** na galeria, desliza entre os modelos e tamanhos e toca em **Adicionar widget**. Também podes arrastar uma pré-visualização diretamente para a grelha.
+
+O relógio tem duas versões analógicas, uma digital e uma mundial com Lisboa, Nova Iorque, Tóquio e Sydney. O calendário mostra o mês ou o dia sem ler os teus eventos. Os modelos são locais e funcionam sem ligação à Internet. A galeria não carrega extensões de outras apps do iPhone.
+
+Toca no widget para mudar de modelo. Mantém o dedo sobre ele para ver as opções. Em edição, arrasta o widget para mudar de lugar ou usa o canto inferior direito para redimensionar. Arrasta para a esquerda para o tornar pequeno, para a direita para o alargar ou para baixo para o tornar grande. A grelha ajusta o espaço à janela e guarda as alterações quando largas o dedo. Para remover o widget, toca em **−** e confirma.
 
 ## Barra de pesquisa e estilos
 
 Toca em **Pesquisar** ou desliza para baixo sobre a grelha. As sugestões dão prioridade às apps usadas recentemente. Toca em **Mostrar mais** para ver as restantes. A pesquisa é local e ao fechar voltas à mesma página, mesmo que o teclado tenha mudado de tamanho.
+
+Ao escrever, um nome exato tem prioridade sobre uma correspondência parcial. Toca na sugestão para completar o texto ou confirma no teclado para abrir o melhor resultado com o método habitual de autenticação. Para fechar a pesquisa, toca na lupa ou na área vazia. A lista completa e a instalação de um IPA, quando disponível, também têm atalhos na pesquisa.
 
 Ao deslizar entre páginas, a lupa e o texto dão lugar aos pontos. A página atual fica realçada. Após uma pausa, a pesquisa volta a aparecer. Também podes arrastar a barra para a direita ou para a esquerda para percorrer várias páginas com um só gesto. Ao soltar, ficas na página escolhida. Com uma única página, a pesquisa continua disponível.
 
@@ -46,8 +56,10 @@ Na grelha, **−** pede confirmação para desinstalar uma app local. As pastas 
 4. Para criar uma pasta, mantém premida uma app e arrasta-a até ao centro de outra. Larga quando o ícone de destino aumentar de tamanho. Larga no centro de uma pasta para adicionar a app.
 5. Para mover uma app ou uma pasta inteira, arrasta-a para a margem de outro ícone. Os outros ícones afastam-se para abrir espaço enquanto arrastas. A ordem é guardada quando largas o dedo. Uma pasta também pode ocupar o lugar de outro ícone. Mantém o dedo junto à margem do ecrã para mudar de página.
 6. Toca na pasta para a abrir. Mantém o dedo no título durante cerca de meio segundo para entrar em edição sem abrir o teclado. Quando os ícones estiverem a oscilar, toca no título para escrever. O **×** limpa o texto. Confirma no teclado ou toca no fundo desfocado para terminar a edição do nome. Um nome vazio mantém o título anterior. Toca no fundo com o teclado fechado para sair da pasta.
-7. Arrasta uma app para fora da pasta e espera um instante sem levantar o dedo para escolher o destino. Também podes escolher **Retirar da pasta** no menu da app ou tocar em **−** no modo de edição. A pasta conserva o nome e a posição mesmo com uma só app. Desaparece quando retiras a última. Os contentores e os dados ficam onde estavam.
+7. Arrasta uma app para fora da pasta e espera um instante sem levantar o dedo para escolher o destino. Também podes escolher **Retirar da pasta** no menu da app ou tocar em **−** no modo de edição. Uma pasta guardada conserva o nome e a posição mesmo com uma só app. Se criares a pasta ou lhe adicionares apps e voltares a deixar só uma durante a mesma edição, a app ocupa o lugar da pasta. Uma pasta vazia desaparece sempre. Os contentores e os dados ficam onde estavam.
 8. Mantém uma pasta premida sem arrastar para a renomear, fixar na Dock ou desagrupar. Em **… → Personalizar**, escolhe um fundo, ajusta a luminosidade ou muda o tamanho dos ícones. Alterar a ordenação em **… → Organizar apps** substitui a ordem manual da grelha.
+
+Para mover várias apps, começa a arrastar uma e toca noutras da mesma grelha ou da mesma pasta com um segundo dedo. O número azul conta as apps selecionadas. Larga na grelha ou sobre outra app ou pasta. Na Dock, move um ícone de cada vez.
 
 A Dock aceita até quatro ícones de apps ou pastas e mantém os nomes acessíveis ao VoiceOver. Os menus **+** e **…** acompanham o fim da grelha quando instalas ou moves apps. Não podem ser arrastados, fixados ou incluídos em pastas. A pesquisa mostra as apps individualmente, incluindo as que estão em pastas. Volta à grelha para as arrastar. Os atalhos que dão lugar às apps continuam disponíveis em **…**. A pesquisa também encontra as apps da Dock. As apps ocultas continuam na **Lista completa de apps**, com a autenticação e os gestos originais. Toca na casa na barra superior para regressar ao ecrã inicial.
 
