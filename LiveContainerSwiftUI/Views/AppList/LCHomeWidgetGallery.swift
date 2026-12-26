@@ -1,0 +1,289 @@
+import SwiftUI
+import UIKit
+
+private typealias WidgetText = LCHomeWidgetText
+
+struct LCHomeWidgetGallery: View {
+    let seed: LCHomeWidget
+    let modifying: Bool
+    let site: (LCHomeWidget) -> LCHomeDragSite
+    let close: () -> Void
+    let add: (LCHomeWidget) -> Void
+    @State private var query = ""
+    @State private var detail: Bool
+    @State private var selected: Int = 0
+    @State private var provider: LCHomeWidget.Face
+    @State private var slide: CGFloat = 0
+    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    init(seed: LCHomeWidget, modifying: Bool, site: @escaping (LCHomeWidget) -> LCHomeDragSite,
+         close: @escaping () -> Void, add: @escaping (LCHomeWidget) -> Void) {
+        self.seed = seed
+        self.modifying = modifying
+        self.site = site
+        self.close = close
+        self.add = add
+        _detail = State(initialValue: modifying)
+        _provider = State(initialValue: seed.face)
+        if modifying {
+            let all = Self.choices(seed.face)
+            _selected = State(initialValue: all.firstIndex { $0.0 == seed.face && $0.1 == seed.size } ?? 0)
+        }
+    }
+
+    private typealias Option = (LCHomeWidget.Face, LCHomeWidget.Size)
+    private static func choices(_ kind: LCHomeWidget.Face) -> [Option] {
+        let faces = LCHomeWidget.Face.allCases.filter { $0.isCalendar == kind.isCalendar }
+        return LCHomeWidget.Size.allCases.flatMap { size in faces.map { ($0, size) } }
+    }
+
+    private func widget(_ option: Option) -> LCHomeWidget {
+        var result = seed
+        result.face = option.0
+        result.size = option.1
+        return result
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let inset = proxy.size.height > 540 ? proxy.size.height * 0.075 : 4
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.43).ignoresSafeArea().onTapGesture(perform: close)
+                VStack(spacing: 0) {
+                    Capsule().fill(Color.white.opacity(0.28)).frame(width: 34, height: 5)
+                        .frame(maxWidth: .infinity).frame(height: 25)
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture().onChanged { slide = max(0, $0.translation.height) }
+                            .onEnded { v in
+                                if v.predictedEndTranslation.height > 125 { close() }
+                                else { withAnimation(.spring()) { slide = 0 } }
+                            })
+                    if detail { carousel } else { browser }
+                }
+                .frame(width: min(proxy.size.width, 600), height: max(1, proxy.size.height - inset))
+                .background {
+                    ZStack {
+                        if opaque { Color(white: 0.16) }
+                        else {
+                            Rectangle().fill(.regularMaterial)
+                            Color(white: 0.13, opacity: 0.56)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .background(Color(white: 0.14).padding(.top, 40).ignoresSafeArea(edges: .bottom).opacity(opaque ? 1 : 0.48))
+                }
+                .offset(y: slide)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .buttonStyle(.plain)
+        .foregroundColor(.white)
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityAction(.escape) { back() }
+    }
+
+    private func choose(_ face: LCHomeWidget.Face, size: LCHomeWidget.Size = .small) {
+        focused = false
+        let all = Self.choices(face)
+        provider = face
+        selected = all.firstIndex { $0.0 == face && $0.1 == size } ?? 0
+        withAnimation(reduced ? nil : .easeInOut(duration: 0.23)) { detail = true }
+    }
+
+    private func back() {
+        if modifying || !detail { close() }
+        else { withAnimation(reduced ? nil : .easeInOut(duration: 0.22)) { detail = false } }
+    }
+
+    private func symbol(_ face: LCHomeWidget.Face, side: CGFloat) -> some View {
+        LCHomeWidgetArt(face: face.isCalendar ? .date : .clock, live: false)
+            .frame(width: side, height: side)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var browser: some View {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let providers: [LCHomeWidget.Face] = [.calendar, .clock]
+        let matches = providers.filter { kind in
+            term.isEmpty || kind.provider.localizedStandardContains(term) || Self.choices(kind).contains {
+                $0.0.title.localizedStandardContains(term)
+            }
+        }
+        return VStack(spacing: 7) {
+            HStack(spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                    TextField(WidgetText.search, text: $query)
+                        .focused($focused)
+                        .textInputAutocapitalization(.never).disableAutocorrection(true)
+                        .submitLabel(.search)
+                        .accessibilityIdentifier("home.widgetSearch")
+                        .onSubmit { if matches.count == 1, let first = matches.first { choose(first) } }
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .accessibilityLabel("lc.home.clear".loc)
+                    }
+                }
+                .padding(.horizontal, 12).frame(height: 44)
+                .background(Color.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                if focused || !query.isEmpty {
+                    Button("lc.common.cancel".loc) { focused = false; query = "" }
+                }
+            }
+            .padding(.horizontal, 24)
+            ScrollView {
+                VStack(spacing: 0) {
+                    if term.isEmpty && !focused {
+                        HStack(alignment: .top, spacing: 18) {
+                            featured(.clock, size: .small)
+                            featured(.calendar, size: .small)
+                        }
+                        featured(.world, size: .medium)
+                    }
+                    ForEach(matches, id: \.self) { kind in
+                        Button { choose(kind) } label: {
+                            HStack(spacing: 14) {
+                                symbol(kind, side: 42)
+                                Text(verbatim: kind.provider).font(.body.weight(.medium))
+                                Spacer()
+                            }
+                            .frame(height: 66).contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("home.provider." + kind.rawValue)
+                        Divider().padding(.leading, 56)
+                    }
+                    if matches.isEmpty { Text(WidgetText.empty).padding(.top, 30) }
+                }
+                .padding(.horizontal, 24).padding(.vertical, 12)
+            }
+        }
+        .transition(.opacity)
+    }
+
+    private func featured(_ face: LCHomeWidget.Face, size: LCHomeWidget.Size) -> some View {
+        let sample = widget((face, size))
+        return VStack(spacing: 5) {
+            LCHomeWidgetArt(face: face, site: site(sample), identifier: "home.featured." + face.rawValue,
+                           tap: { choose(face, size: size) })
+                .aspectRatio(size == .small ? 1 : 2.12, contentMode: .fit)
+                .shadow(color: .black.opacity(0.27), radius: 11, y: 6)
+            Text(verbatim: face.provider).font(.caption.weight(.medium))
+            Text(verbatim: face.title).font(.caption2).foregroundColor(.secondary)
+        }
+        .padding(.bottom, 17)
+    }
+
+    private var carousel: some View {
+        let variants = Self.choices(provider)
+        let current = widget(variants[min(selected, variants.count - 1)])
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                symbol(provider, side: 26)
+                Text(verbatim: provider.provider).font(.subheadline.weight(.semibold))
+                Spacer()
+                Button(action: back) {
+                    Image(systemName: "xmark").font(.system(size: 13, weight: .bold))
+                        .frame(width: 29, height: 29).background(Color.white.opacity(0.14), in: Circle())
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel("lc.common.cancel".loc)
+                .accessibilityIdentifier("home.widgetBack")
+            }
+            .padding(.horizontal, 19)
+            TabView(selection: $selected) {
+                ForEach(variants.indices, id: \.self) { index in
+                    samplePage(widget(variants[index]), active: index == selected).tag(index)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            HStack(spacing: 7) {
+                ForEach(variants.indices, id: \.self) { i in
+                    Circle().fill(Color.white.opacity(selected == i ? 1 : 0.45)).frame(width: 7, height: 7)
+                }
+            }
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(selected + 1) / \(variants.count)")
+            .accessibilityAdjustableAction { direction in
+                selected = min(variants.count - 1, max(0, selected + (direction == .increment ? 1 : -1)))
+            }
+            Button { add(current) } label: {
+                Label(modifying ? LCHomeFolderText.done : WidgetText.add,
+                      systemImage: modifying ? "checkmark.circle.fill" : "plus.circle.fill")
+                    .font(.headline).frame(maxWidth: .infinity).frame(height: 50)
+                    .background(provider.isCalendar ? Color.red : Color.orange, in: Capsule())
+            }
+            .accessibilityIdentifier("home.addWidget")
+            .padding(.horizontal, 20).padding(.bottom, 12)
+        }
+        .transition(.opacity)
+    }
+
+    private func samplePage(_ sample: LCHomeWidget, active: Bool) -> some View {
+        GeometryReader { space in
+            let compact = space.size.height < 270
+            let w = min(390, max(1, space.size.width - 56))
+            let aspect: CGFloat = sample.size == .medium ? 2.13 : 1
+            let available = max(30, space.size.height - (compact ? 45 : 116))
+            let width = min(sample.size == .small ? w * 0.48 : w, available * aspect)
+            VStack(spacing: 8) {
+                Text(verbatim: sample.face.title).font(compact ? .headline : .title2.bold())
+                if !compact {
+                    Text(verbatim: sample.face.detail).font(.subheadline).foregroundColor(.secondary)
+                        .multilineTextAlignment(.center).padding(.horizontal, 24)
+                }
+                Spacer(minLength: 0)
+                LCHomeWidgetArt(face: sample.face, site: modifying ? nil : site(sample), live: active,
+                                identifier: active ? "home.widgetPreview" : "")
+                    .frame(width: width, height: width / aspect)
+                    .shadow(color: .black.opacity(0.3), radius: 16, y: 7)
+                Spacer(minLength: 0)
+            }
+            .frame(width: space.size.width, height: space.size.height)
+            .accessibilityHidden(!active)
+        }
+    }
+}
+
+struct LCHomeWidgetGrip: View {
+    let size: LCHomeWidget.Size
+    let resize: (LCHomeWidget.Size) -> Void
+    @GestureState private var translation = CGSize.zero
+    @Environment(\.layoutDirection) private var direction
+
+    var body: some View {
+        let scale: CGFloat = direction == .rightToLeft ? -1 : 1
+        return Path { path in
+            path.move(to: CGPoint(x: 18, y: 37))
+            path.addQuadCurve(to: CGPoint(x: 37, y: 18), control: CGPoint(x: 37, y: 37))
+        }
+        .stroke(Color(white: 0.71), style: StrokeStyle(lineWidth: 9, lineCap: .round))
+        .shadow(color: .black.opacity(0.25), radius: 2)
+        .frame(width: 44, height: 44)
+        .scaleEffect(x: scale, y: 1)
+        .contentShape(Rectangle())
+        .offset(x: 6 * scale + translation.width * 0.28, y: 6 + translation.height * 0.28)
+        .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+            .updating($translation) { value, state, _ in state = value.translation }
+            .onEnded { v in
+                let x = v.translation.width * scale
+                let y = v.translation.height
+                if x < -27 { resize(.small) }
+                else if y > 32 { resize(.large) }
+                else if x > 27 || y < -27 { resize(.medium) }
+            })
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(WidgetText.resize)
+        .accessibilityValue(size.title)
+        .accessibilityAdjustableAction { dir in
+            let all = LCHomeWidget.Size.allCases
+            let i = all.firstIndex(of: size) ?? 0
+            resize(all[min(all.count - 1, max(0, i + (dir == .increment ? 1 : -1)))])
+        }
+    }
+}

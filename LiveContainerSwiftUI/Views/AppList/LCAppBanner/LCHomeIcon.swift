@@ -1,12 +1,26 @@
 // LiveContainer Home • 2026-12-17
 import UIKit
 
+// Keep only the live result buttons. Submission goes through the banner’s
+// normal tap target, which handles locks, signing and existing windows.
+@MainActor
+final class LCHomeSearchTargets {
+    private let icons = NSMapTable<NSString, LCHomeIcon>.strongToWeakObjects()
+    func register(_ icon: LCHomeIcon, id: String) { icons.setObject(icon, forKey: id as NSString) }
+    func open(_ id: String) {
+        guard let icon = icons.object(forKey: id as NSString), icon.window != nil,
+              icon.isEnabled, icon.site == nil else { return }
+        icon.sendActions(for: .touchUpInside)
+    }
+}
+
 struct LCHomePin {
     let showDock: Bool
     let pinned: Bool
     let enabled: Bool
     let site: LCHomeDragSite?
     let takeOut: (() -> Void)?
+    var searchResult: ((LCHomeIcon) -> Void)? = nil
     let toggle: () -> Void
 }
 

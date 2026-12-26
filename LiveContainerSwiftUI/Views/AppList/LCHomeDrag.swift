@@ -41,7 +41,9 @@ struct LCHomeDragSite {
     let lastMember: Bool
     let leaveFolder: () -> Void
     let turnPage: (Int) -> Void
-    let receive: (String, LCHomeDrop) -> String?
+    let receive: ([String], LCHomeDrop) -> String?
+    var widget: LCHomeWidget? = nil
+    var positionWidget: ((LCHomeWidget?, Bool) -> Void)? = nil
 }
 
 // A single long press owns the whole interaction. Movement commits to dragging,
@@ -225,6 +227,7 @@ final class LCHomePageBounds: UIView {
     weak var owner: LCHomeDrag?
     var zone: LCHomeZone = .grid
     var slots: LCHomeSlots?
+    var widgetLayout: LCHomeLayout?
     var acceptsNew = true
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -258,6 +261,7 @@ struct LCHomeDropArea: UIViewRepresentable {
     let slots: LCHomeSlots
     var acceptsNew = true
     var enabled = true
+    var widgetLayout: LCHomeLayout? = nil
     func makeUIView(context: Context) -> LCHomePageBounds {
         let area = LCHomePageBounds(frame: .zero)
         area.owner = drag
@@ -266,6 +270,7 @@ struct LCHomeDropArea: UIViewRepresentable {
     func updateUIView(_ area: LCHomePageBounds, context: Context) {
         area.zone = zone
         area.slots = enabled ? slots : nil
+        area.widgetLayout = widgetLayout
         area.acceptsNew = acceptsNew
         area.isUserInteractionEnabled = enabled && zone != .dock
     }
@@ -279,6 +284,7 @@ final class LCHomeReflow: ObservableObject {
     @Published var grouping: String?
     @Published var landingFolder: String?
     @Published var extracted: String?
+    @Published var stacked = Set<String>()
     @Published private(set) var offsets: [String: CGSize] = [:]
     func shift(_ next: [String: CGSize], animated: Bool = true) {
         guard offsets != next else { return }
@@ -317,13 +323,13 @@ struct LCHomeEditingTile: ViewModifier {
     @Environment(\.layoutDirection) private var direction
 
     func body(content: Content) -> some View {
-        let moving = editing && !reduceMotion && scene == .active
+        let moving = editing && flow.lifted == nil && !reduceMotion && scene == .active
         let seed = UInt(bitPattern: id.hashValue)
         let delta = flow.offsets[id] ?? .zero
         let diameter = max(18, min(24, size * 0.38))
         let tile = content
             .overlay(alignment: .top) {
-                if editing, let minus {
+                if editing, flow.lifted == nil, let minus {
                     Button(action: minus) {
                         Image(systemName: "minus").font(.system(size: diameter * 0.55, weight: .bold))
                             .foregroundColor(.black).frame(width: diameter, height: diameter)
@@ -331,7 +337,8 @@ struct LCHomeEditingTile: ViewModifier {
                             .frame(width: 38, height: 38).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .offset(x: (direction == .rightToLeft ? 1 : -1) * size * 0.445, y: size * 0.055 - 19)
+                    .offset(x: (direction == .rightToLeft ? 1 : -1) * (size / 2 - min(8, size * 0.055)),
+                            y: min(8, size * 0.055) - 19)
                     .accessibilityLabel(label)
                     .accessibilityIdentifier("home.minus." + id)
                     .transition(.scale(scale: 0.35).combined(with: .opacity))
@@ -339,10 +346,10 @@ struct LCHomeEditingTile: ViewModifier {
             }
         return TimelineView(.animation(paused: !moving)) { context in
             let rock = LCHomeRock(moving: moving, seed: seed, time: context.date.timeIntervalSinceReferenceDate)
-            tile.rotationEffect(.degrees(rock.degrees))
+            tile.rotationEffect(.degrees(rock.degrees * (size > 100 ? 0.42 : 1)))
                 .offset(y: rock.rise)
         }
-        .opacity(flow.lifted == id || flow.grouping == id ? 0 : 1)
+        .opacity(flow.lifted == id || flow.grouping == id || flow.stacked.contains(id) ? 0 : 1)
         .offset(delta)
     }
 }
@@ -360,6 +367,33 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         var landing: CGPoint?
         var exited = false
         var sourcePage = 0
+        var proposed: LCHomeWidget?
+        var extra = [String]()
+        var ids: [String] { [site.id] + extra }
+        private let badge = UILabel()
+
+        func append(_ icon: LCHomeIcon, id: String) {
+            extra.append(id)
+            let thumb = UIImageView(image: icon.artwork())
+            thumb.frame = lifted.bounds
+            thumb.layer.cornerCurve = .continuous
+            thumb.layer.cornerRadius = lifted.bounds.width * 0.224
+            thumb.clipsToBounds = true
+            thumb.transform = CGAffineTransform(rotationAngle: extra.count % 2 == 0 ? 0.105 : -0.105)
+            lifted.insertSubview(thumb, at: 0)
+            if lifted.subviews.count > 5 { lifted.subviews.first?.removeFromSuperview() }
+            badge.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
+            badge.backgroundColor = .systemBlue
+            badge.textAlignment = .center
+            badge.textColor = .white
+            badge.text = String(ids.count)
+            badge.frame = CGRect(x: rtl ? -6 : lifted.bounds.width - 18, y: -7, width: 25, height: 23)
+            badge.layer.cornerRadius = 11.5
+            badge.layer.borderColor = UIColor.white.cgColor
+            badge.layer.borderWidth = 0.75
+            badge.clipsToBounds = true
+            lifted.addSubview(badge)
+        }
         var exitWork: DispatchWorkItem?
         var foldWork: DispatchWorkItem?
         private var emphasis: UIVisualEffectView?
@@ -382,7 +416,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             image.frame = lifted.bounds
             image.contentMode = .scaleAspectFill
             image.layer.cornerCurve = .continuous
-            image.layer.cornerRadius = frame.width * 0.224
+            image.layer.cornerRadius = site.widget == nil ? frame.width * 0.224 : min(frame.width, frame.height) * 0.168
             image.clipsToBounds = true
             lifted.addSubview(image)
             lifted.layer.shadowPath = UIBezierPath(roundedRect: image.bounds, cornerRadius: image.layer.cornerRadius).cgPath
@@ -568,10 +602,11 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     private let controls = NSHashTable<LCHomeDragControl>.weakObjects()
     let flow = LCHomeReflow()
     @Published private(set) var editing = false
+    var editedFolders = Set<String>()
 
     func setEditing(_ value: Bool) {
         guard value != editing else { return }
-        if !value { cancel() }
+        if !value { cancel(); editedFolders.removeAll() }
         if value && active == nil { feedback.selectionChanged() }
         let animation: Animation? = UIAccessibility.isReduceMotionEnabled ? nil : .easeOut(duration: 0.16)
         withAnimation(animation) { editing = value }
@@ -627,10 +662,14 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     // The recognizer belongs to the window so a recycled page cannot cancel
     // the drag. It ignores every touch outside this launcher's own controls.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard gestureRecognizer === hold, active == nil else { return false }
+        guard gestureRecognizer === hold else { return false }
         var view = touch.view
         while let current = view {
             if let icon = current as? LCHomeDragControl, icon.site?.owner === self, icon.isEnabled {
+                if let token = active {
+                    if let app = icon as? LCHomeIcon { collect(app, whileDragging: token) }
+                    return false
+                }
                 hold.minimumPressDuration = editing ? 0.12 : 0.37
                 candidate = icon
                 start = touch.location(in: hold.view)
@@ -639,6 +678,19 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             view = current.superview
         }
         return false
+    }
+
+    private func collect(_ icon: LCHomeIcon, whileDragging token: Token) {
+        guard token.moving, !token.exited, token.site.widget == nil,
+              !token.site.id.hasPrefix("folder/"), token.site.zone != .dock,
+              let site = icon.site, site.zone == token.site.zone, !token.ids.contains(site.id) else { return }
+        token.append(icon, id: site.id)
+        flow.stacked.insert(site.id)
+        feedback.selectionChanged()
+        clearGroup()
+        preview = nil
+        flow.shift([:])
+        refreshTarget(after: 0.04, token: token)
     }
 
     @objc private func handleHold(_ gesture: UILongPressGestureRecognizer) {
@@ -673,6 +725,10 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                 motion.moved(in: window, ending: gesture.state == .ended)
                 token.lifted.center = LCHomeFolderMotion.center(origin: token.origin, start: token.start, touch: point)
                 trackEdge(point, in: window, token: token)
+                if token.site.widget != nil {
+                    positionWidget(token, in: window, commit: gesture.state == .ended)
+                    return
+                }
                 let target = target(for: token, at: token.lifted.center, in: window)
                 if gesture.state == .ended {
                     if let target, case .group(let id) = target.action,
@@ -693,7 +749,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                     } else {
                         token.finish(accepted: target != nil)
                     }
-                    if let target { _ = token.site.receive(token.site.id, target.action) }
+                    if let target { _ = token.site.receive(token.ids, target.action) }
                 } else {
                     highlight(target)
                 }
@@ -702,7 +758,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                 reset()
                 token.finish(accepted: false, immediately: true)
                 if icon?.site?.id == token.site.id {
-                    if !editing { icon?.showMenu() }
+                    if !editing || token.site.widget != nil { icon?.showMenu() }
                     else if let folder = icon as? LCHomeFolderIcon { folder.reveal(editing: false) }
                 }
             }
@@ -738,6 +794,10 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     private func refreshTarget(after delay: TimeInterval, token: Token) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak token] in
             guard let self, let token, self.active === token, let window = self.hold.view else { return }
+            if token.site.widget != nil {
+                self.positionWidget(token, in: window, commit: false)
+                return
+            }
             self.highlight(self.target(for: token, at: token.lifted.center, in: window))
         }
     }
@@ -770,14 +830,48 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
 
     func cancel() {
         stopLanding()
+        if active?.proposed != nil { active?.site.positionWidget?(nil, false) }
         active?.finish(accepted: false, immediately: true)
         reset()
+    }
+
+    // Both the gallery and placed widgets use the same window gesture.
+    // Repack only at cell boundaries. Never pass a widget to app grouping.
+    private func positionWidget(_ token: Token, in window: UIView, commit: Bool) {
+        guard let widget = token.site.widget else { return }
+        let center = token.lifted.center
+        if let page = pages.allObjects.first(where: { area in
+            guard area.window === window, area.zone == .grid, area.widgetLayout != nil else { return false }
+            let rect = area.convert(area.bounds, to: window)
+            return rect.minX <= window.bounds.midX && rect.maxX > window.bounds.midX
+        }), let slots = page.slots, let layout = page.widgetLayout {
+            let rect = page.convert(page.bounds, to: window)
+            let next = LCHomeWidgetGrid.snap(widget, center: center, in: rect, layout: layout,
+                                            margin: slots.inset, top: slots.top, page: slots.page, rtl: token.rtl)
+            if next != token.proposed {
+                token.proposed = next
+                if !commit { token.site.positionWidget?(next, false) }
+            }
+            let (w,h) = LCHomeWidgetGrid.span(widget.size, in: layout)
+            let spot = LCHomeWidgetGrid.Spot(page: next.page, row: next.row, column: next.column, width: w, height: h)
+            let target = spot.frame(in: rect, layout: layout, margin: slots.inset, top: slots.top, rtl: token.rtl)
+            token.landing = CGPoint(x: target.midX, y: target.midY)
+        }
+        guard commit else { return }
+        let proposal = token.proposed
+        reset(commit: proposal != nil, settling: proposal != nil)
+        token.site.positionWidget?(proposal, true)
+        token.finish(accepted: proposal != nil) { [weak self] in
+            guard let self, self.active == nil, self.flow.lifted == widget.id else { return }
+            self.flow.lifted = nil
+        }
     }
 
     private func reset(commit: Bool = false, settling: Bool = false) {
         cancelTurn()
         active?.exitWork?.cancel()
         if flow.extracted != nil { flow.extracted = nil }
+        if !flow.stacked.isEmpty { flow.stacked = [] }
         clearGroup()
         preview = nil
         flow.shift([:], animated: !commit)
@@ -843,6 +937,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         guard let area, let slots = area.slots else { return outside() }
         let rect = area.convert(area.bounds, to: window)
         let zone = area.zone
+        if zone == .dock && !token.extra.isEmpty { return nil }
         let rtl = token.rtl
         let samePage = preview?.area === area
         let displayed = samePage ? (preview?.order ?? slots.ids) : slots.ids
@@ -864,12 +959,17 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         let col = min(slots.columns - 1, max(0, Int((x - slots.inset) / stride)))
         let y = point.y - rect.minY - slots.top - slots.side / 2
         let row = max(0, Int((y / max(1, slots.rowHeight)).rounded()))
-        let i = row * slots.columns + col
+        let cell = row * slots.columns + col
+        if let free = slots.freeCells, !free.contains(cell), cell < (free.last ?? Int.max) {
+            return samePage ? preview : nil
+        }
+        let i = slots.freeCells.map { $0.firstIndex(of: cell) ?? $0.count } ?? cell
         if i >= displayed.count {
             return insert(slots.ids.last(where: { $0 != source.id }), .after)
         }
 
         let id = displayed[i]
+        if token.extra.contains(id) { return nil }
         let frame = slots.frame(i, in: rect, rtl: rtl)
         let dx = (point.x - frame.midX) * (rtl ? -1 : 1) / slots.side
         let dy = (point.y - frame.midY) / slots.side
@@ -924,7 +1024,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         let plate = folderPlate
         folderPlate = nil
         reset(commit: true)
-        let result = token.site.receive(source, target.action)
+        let result = token.site.receive(token.ids, target.action)
         guard !reduced, let plate, let result else {
             plate?.removeFromSuperview()
             token.finish(accepted: true, immediately: true)

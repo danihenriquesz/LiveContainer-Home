@@ -774,3 +774,101 @@ func appearanceChecks() throws {
     print("OK: appearance persistence, duplicate installs, local/shared moves, reset, invalid data and unchanged guest files")
 }
 try appearanceChecks()
+
+// Two similar-looking extractions have different outcomes. A new edit
+// starts with an empty set, including after relaunch or backgrounding.
+do {
+    let ids = (0..<18).map { "local/stack\($0)" }
+    let old = LCHomeFolder(id: "folder/pair", name: "Pair", members: Array(ids.prefix(2)))
+    let roots = [old.id] + Array(ids.dropFirst(2))
+    let start = LCHomePlacement(visible: Set(ids), saved: .init(folders: [old], pins: [], order: roots))
+    var edited: Set<String> = []
+    var pair = start
+    pair.dropStack([ids[1]], action: .takeOut(old.id), roots: roots, showDock: true, defaultName: "", edited: &edited)
+    precondition(pair.folders.first?.members == [ids[0]])
+    pair.dropStack([ids[0]], action: .takeOut(old.id), roots: pair.order, showDock: true, defaultName: "", edited: &edited)
+    precondition(pair.folders.isEmpty && pair.order == ids)
+    pair.dropStack([ids[1]], action: .group(ids[0]), roots: ids, showDock: true, defaultName: "Pair", edited: &edited)
+    let fresh = pair.folders[0].id
+    pair.dropStack([ids[1]], action: .takeOut(fresh), roots: pair.order, showDock: true, defaultName: "", edited: &edited)
+    precondition(pair.folders.isEmpty && pair.order == ids)
+    var added = start
+    added.dropStack([ids[2]], action: .group(old.id), roots: roots, showDock: true, defaultName: "", edited: &edited)
+    added.dropStack([ids[2]], action: .takeOut(old.id), roots: added.order, showDock: true, defaultName: "", edited: &edited)
+    added.dropStack([ids[1]], action: .move(.grid, ids[2], .after), roots: added.order,
+                    showDock: true, defaultName: "", edited: &edited)
+    precondition(added.folders.isEmpty && added.order == [ids[0], ids[2], ids[1]] + Array(ids.dropFirst(3)))
+    var group = start
+    let stack = Array(ids[2...12])
+    group.dropStack(stack, action: .group(old.id), roots: roots, showDock: true, defaultName: "", edited: &edited)
+    precondition(group.folders.first?.members == Array(ids.prefix(13)))
+    let unchanged = group
+    group.dropStack([stack[1], stack[1]], action: .takeOut(old.id), roots: group.order,
+                    showDock: true, defaultName: "", edited: &edited)
+    precondition(unchanged == group)
+    group.dropStack(stack, action: .takeOut(old.id), roots: group.order, showDock: true, defaultName: "", edited: &edited)
+    precondition(group == start)
+    edited.removeAll()
+    group.dropStack([ids[0]], action: .takeOut(old.id), roots: group.order, showDock: true, defaultName: "", edited: &edited)
+    precondition(group.folders.first?.members == [ids[1]])
+    print("OK: established, new and extended folders, stack of eleven, cancellation and Done")
+}
+
+do {
+    let scores = ["Mail", "Mailboxes", "Gmail", "Client"].map { LCHomeSearchRank.score($0, query: "mail") }
+    precondition(scores == [0, 1, 2, 3])
+    precondition(LCHomeSearchRank.score("Relógio", query: "relogio") == 0)
+    print("OK: exact, prefix, partial and metadata search ranking")
+}
+
+do {
+    let clock = LCHomeWidget(.clock)
+    var moved = clock
+    moved.column = 2
+    moved.row = 2
+    let month = LCHomeWidget(.calendar, size: .medium, page: 1)
+    let big = LCHomeWidget(.world, size: .large)
+    let list = LCHomeWidget.placing(moved, in: [clock, month, big])
+    precondition(list == [moved, month, big])
+    let data = try! JSONEncoder().encode(list + [clock])
+    precondition(LCHomeWidget.decode(data) == list)
+    precondition(LCHomeWidget.decode(Data("broken".utf8)).isEmpty)
+    var cases = 0
+    for width: CGFloat in [65, 165, 296, 351, 390, 630, 975] {
+        for height: CGFloat in [88, 215, 308, 505, 617, 921] {
+            for large in [true, false] {
+                let layout = LCHomeLayout(width: width, height: height, large: large, names: true)
+                for apps in [0, 1, 12, 16, 20, 33, 99] {
+                    let ids = Array(0..<apps)
+                    for widgets in [[clock], list, [big, month, moved, LCHomeWidget(.digital, page: Int.max)]] {
+                        let grid = LCHomeWidgetGrid(widgets, layout: layout, itemCount: apps)
+                        let plan = LCHomePages(layout: layout, apps: apps, primary: true, searching: false, grid: grid)
+                        let pages = Array(0..<plan.count)
+                        precondition(grid.spots.count == widgets.count)
+                        precondition(pages.flatMap { grid.slice(ids, page: $0) } == ids)
+                        precondition(pages.flatMap { plan.commands(on: $0) } == [.add, .more])
+                        for page in pages {
+                            let cells = grid.free(page)
+                            let filled = grid.spots.values.filter { $0.page == page }.flatMap { $0.indices(columns: layout.columns) }
+                            precondition((filled + cells).sorted() == Array(0..<layout.capacity))
+                            precondition(grid.slice(ids, page: page).count + plan.commands(on: page).count <= cells.count)
+                        }
+                        let rect = CGRect(x: 0, y: 30, width: width + 40, height: height)
+                        for widget in widgets {
+                            let spot = grid.spots[widget.id]!
+                            for rtl in [true, false] {
+                                let box = spot.frame(in: rect, layout: layout, margin: 20, top: 14, rtl: rtl)
+                                let center = CGPoint(x: box.midX, y: box.midY)
+                                let snap = LCHomeWidgetGrid.snap(widget, center: center, in: rect, layout: layout,
+                                                                margin: 20, top: 14, page: spot.page, rtl: rtl)
+                                precondition(snap.row == spot.row && snap.column == spot.column && snap.page == spot.page)
+                            }
+                        }
+                        cases += 1
+                    }
+                }
+            }
+        }
+    }
+    print("OK: \(cases) widget layouts, app and command coverage, RTL drag targets and persistence")
+}

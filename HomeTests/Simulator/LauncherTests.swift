@@ -118,6 +118,14 @@ final class LauncherTests: XCTestCase {
         XCTAssertTrue(app.buttons["look.resetIcon"].exists)
         let input = app.textFields["look.name"]
         input.tap()
+        // Dismiss only the simulator's first-use QuickPath tutorial. Never
+        // accept arbitrary alerts or change the keyboard input under test.
+        let tutorial = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@",
+            "sliding your finger across the letters")).firstMatch
+        if tutorial.waitForExistence(timeout: 1.5), app.buttons["Continue"].isHittable {
+            app.buttons["Continue"].tap()
+            input.tap()
+        }
         input.typeText("Orchard")
         picture("Editor")
         app.buttons["look.save"].tap()
@@ -609,6 +617,8 @@ final class LauncherTests: XCTestCase {
         let field = control("searchField")
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(control("expandSearch").waitForExistence(timeout: 4))
+        XCTAssertTrue(control("quick.install").exists)
+        XCTAssertGreaterThan(field.frame.width, app.frame.width * 0.60)
         picture("Suggested")
         XCTAssertTrue(tile(2).isHittable)
         XCTAssertLessThan(tile(2).frame.midX, app.frame.width / 3)
@@ -623,10 +633,48 @@ final class LauncherTests: XCTestCase {
         XCTAssertTrue(control("expandSearch").waitForExistence(timeout: 4))
         field.typeText("Garden")
         XCTAssertTrue(tile(2).waitForExistence(timeout: 4))
+        XCTAssertTrue(control("completeSearch").waitForExistence(timeout: 4))
         control("cancelSearch").tap()
         XCTAssertTrue(folder.waitForExistence(timeout: 4))
         XCTAssertEqual(oldFrame.midY, tile(2).frame.midY, accuracy: 2)
         XCTAssertEqual(oldFrame.midX, tile(2).frame.midX, accuracy: 2)
+    }
+
+    func testWidgetGalleryAndRestore() {
+        start(["-one"])
+        let initial = folder.frame
+        let blank = app.coordinate(withNormalizedOffset: CGVector(dx: 0.52, dy: 0.59))
+        blank.press(forDuration: 0.8)
+        checkMenuAtCenter(control("edit"), action: "Add Widget")
+        let field = control("widgetSearch")
+        XCTAssertTrue(field.waitForExistence(timeout: 6))
+        picture("WidgetGallery")
+        field.tap()
+        field.typeText("clo")
+        let clock = control("provider.clock")
+        XCTAssertTrue(clock.waitForExistence(timeout: 5))
+        XCTAssertFalse(control("provider.calendar").exists)
+        center(clock).tap()
+        let add = control("addWidget")
+        XCTAssertTrue(add.waitForExistence(timeout: 6))
+        picture("WidgetCarousel")
+        center(add).tap()
+        let widget = control("widget.clock")
+        XCTAssertTrue(widget.waitForExistence(timeout: 6))
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        center(control("done")).tap()
+        XCTAssertTrue(control("done").waitForNonExistence(timeout: 4))
+        let frame = widget.frame
+        XCTAssertGreaterThan(frame.width, initial.width * 2)
+        XCTAssertFalse(frame.intersects(folder.frame))
+        XCTAssertGreaterThan(folder.frame.minX, frame.maxX)
+        picture("HomeClock")
+        app.terminate()
+        start(["-one", "-restore"])
+        XCTAssertTrue(widget.waitForExistence(timeout: 6))
+        XCTAssertEqual(widget.frame.midX, frame.midX, accuracy: 2)
+        XCTAssertEqual(widget.frame.midY, frame.midY, accuracy: 2)
+        XCTAssertFalse(widget.frame.intersects(folder.frame))
     }
 
     func testGroupApps() {

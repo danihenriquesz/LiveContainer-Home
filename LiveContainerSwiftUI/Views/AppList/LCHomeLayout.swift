@@ -52,12 +52,17 @@ struct LCHomePages {
     private let capacity: Int
     private let commands: [LCHomeCommand]
 
-    init(layout: LCHomeLayout, apps: Int, primary: Bool, searching: Bool) {
+    init(layout: LCHomeLayout, apps: Int, primary: Bool, searching: Bool, grid: LCHomeWidgetGrid? = nil) {
         let buttons: [LCHomeCommand] = searching ? [] : (primary ? [.add, .more] : [.more])
         commands = buttons
         capacity = layout.capacity
-        itemCount = apps + buttons.count
-        count = layout.pages(for: apps + buttons.count)
+        itemCount = apps + buttons.count + (grid?.reserved ?? 0)
+        if let grid, !buttons.isEmpty, grid.reserved > 0 {
+            count = grid.commandPage(apps: apps, buttons: buttons.count)
+                + (buttons.count + layout.capacity - 1) / layout.capacity
+        } else {
+            count = layout.pages(for: itemCount)
+        }
     }
 
     // Keep both menus together when the preceding page has one spare cell.
@@ -290,6 +295,9 @@ struct LCHomeSlots {
     var top: CGFloat = 0
     var page: Int = 0
     var suffix: [String] = []
+    // Widget cells are absent from this ordered list. Grid hit-testing and
+    // reflow use the exact same slots as the rendered tiles.
+    var freeCells: [Int]? = nil
 
     static func boundary(fraction: CGFloat) -> LCHomeEdge? {
         if fraction < 0.23 { return .before }
@@ -298,6 +306,9 @@ struct LCHomeSlots {
     }
 
     func frame(_ index: Int, in rect: CGRect, rtl: Bool) -> CGRect {
+        let index = freeCells.map { cells in
+            cells.indices.contains(index) ? cells[index] : (cells.last ?? 0) + 1
+        } ?? index
         let step = (rect.width - 2 * inset) / CGFloat(columns)
         let x = inset + (CGFloat(index % columns) + 0.5) * step
         let y = top + CGFloat(index / columns) * rowHeight
@@ -459,6 +470,16 @@ struct LCHomePlacement: Equatable {
         }
     }
 
+    // A folder created or enlarged in this edit can be undone by dragging
+    // its contents back out. Replace the folder in situ, including in the Dock.
+    mutating func unwrap(_ id: String) {
+        guard let i = folders.firstIndex(where: { $0.id == id }), folders[i].members.count == 1,
+              let remaining = folders[i].members.first else { return }
+        order = order.map { $0 == id ? remaining : $0 }
+        pins = pins.map { $0 == id ? remaining : $0 }
+        folders.remove(at: i)
+    }
+
     static func inserting(_ source: String, into ids: [String], near target: String?, edge: LCHomeEdge) -> [String] {
         guard target != source else { return ids }
         var result = ids.filter { $0 != source }
@@ -496,7 +517,7 @@ struct LCHomePlacement: Equatable {
     }
 
     // A drag out of a folder remains a preview until release. Save the
-    // extraction and the destination together. Keep the folder until empty.
+    // extraction and the destination together. Established singletons survive.
     mutating func drop(_ source: String, action: LCHomeDrop, roots: [String],
                        showDock: Bool, defaultName: String) {
         let parent = containing(source)
@@ -534,6 +555,53 @@ struct LCHomePlacement: Equatable {
               pins.contains(id) || pins.count < LCHomeDock.limit else { return }
         takeOut(id)
         pins = LCHomeDock.toggling(id, in: pins)
+    }
+
+    // A stack can contain only apps from the same surface. Build a single
+    // complete result so a failed drop cannot extract half the selection.
+    mutating func dropStack(_ ids: [String], action: LCHomeDrop, roots: [String],
+                            showDock: Bool, defaultName: String, edited: inout Set<String>) {
+        guard let first = ids.first, Set(ids).count == ids.count else { return }
+        let parent = containing(first)?.id
+        let multi = ids.count > 1
+        if multi {
+            guard ids.allSatisfy({ visible.contains($0) && containing($0)?.id == parent }) else { return }
+            switch action {
+            case .move(.dock, _, _): return
+            case .group(let target) where ids.contains(target) || target == parent: return
+            case .move(_, let target?, _) where ids.contains(target): return
+            default: break
+            }
+        }
+        var result = self
+        var current = roots
+        var next = action
+        var grouped: String?
+        for id in ids {
+            result.drop(id, action: next, roots: current, showDock: showDock, defaultName: defaultName)
+            if !result.order.isEmpty { current = result.order }
+            switch action {
+            case .group:
+                guard let destination = result.containing(id)?.id, destination != parent else { return }
+                grouped = destination
+                next = .group(destination)
+            case .move(let zone, _, _):
+                if multi {
+                    if case .grid = zone, !result.order.contains(id) { return }
+                    next = .move(zone, id, .after)
+                }
+            case .takeOut:
+                if multi {
+                    guard result.containing(id) == nil else { return }
+                    next = .move(.grid, id, .after)
+                }
+            }
+        }
+        if let parent, edited.contains(parent), result.containing(first)?.id != parent {
+            result.unwrap(parent)
+        }
+        if let grouped { edited.insert(grouped) }
+        self = result
     }
 }
 
@@ -603,5 +671,14 @@ struct LCHomeContent<Model> {
                 return byFolder[id] ?? index[id].map(Tile.app)
             }
         }
+    }
+}
+
+enum LCHomeSearchRank {
+    static func score(_ name: String, query: String) -> Int {
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive, .widthInsensitive]
+        if name.compare(query, options: options, locale: .current) == .orderedSame { return 0 }
+        if name.range(of: query, options: options.union(.anchored), locale: .current) != nil { return 1 }
+        return name.localizedStandardContains(query) ? 2 : 3
     }
 }

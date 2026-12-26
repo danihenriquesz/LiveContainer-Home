@@ -7,6 +7,7 @@ output="$PWD/SimulatorChecks"
 mkdir -p "$output"
 src=LiveContainerSwiftUI/Views/AppList
 cp "$src"/LCHomeLens.metal LiveContainer/LCFramePacing.{h,m} HomeTests/Simulator/FrameCheck.{h,m} "$work"
+cp "$src"/LCHomeWidget*.swift "$work"
 cp "$src"/LCHome{Layout,PageMotion,PageControl,PageTrack,Surface,Lens,View,Wallpaper,FolderView,Drag,Appearance,AppearanceStore,HostAppearance}.swift "$src"/LCAppBanner/LCHomeIcon.swift HomeTests/Simulator/*.swift "$work"
 (
   cd "$work"

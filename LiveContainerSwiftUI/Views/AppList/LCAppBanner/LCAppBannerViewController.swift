@@ -90,6 +90,7 @@ final class LCAppBannerViewController: UIViewController, UIContextMenuInteractio
     private func refreshView() {
         if let homeIcon {
             homeIcon.site = homePin?.site
+            homePin?.searchResult?(homeIcon)
             homeIcon.update(model: configuration.model, dark: configuration.darkModeIcon, multitask: configuration.multitask)
             return
         }

@@ -111,7 +111,7 @@ struct LCHomeFolderPreview: UIViewRepresentable {
         icon.open = open
         icon.accessibilityLabel = "\(LCHomeFolderText.folder), \(folder.name), \(members.count)"
         icon.accessibilityIdentifier = "home.folder"
-        let visible = members.filter { $0.id != flow.extracted }
+        let visible = members.filter { $0.id != flow.extracted && !flow.stacked.contains($0.id) }
         icon.display(visible.prefix(9).map { $0.model.homeIcon(dark) }, count: visible.count)
         icon.actions = { [weak icon] in
             var actions = [UIAction(title: LCHomeFolderText.rename, image: UIImage(systemName: "pencil")) { [weak icon] _ in

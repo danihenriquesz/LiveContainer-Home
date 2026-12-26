@@ -72,6 +72,16 @@ for entry in folder_strings.values():
     for locale in ("en", "pt-PT", "pt-BR"):
         assert entry["localizations"][locale]["stringUnit"]["value"].strip()
 print("OK: folder strings in three languages")
+widget_strings = json.loads((views / "AppList/HomeWidgets.xcstrings").read_text())["strings"]
+widget_ui = (views / "AppList/LCHomeWidgetFace.swift").read_text()
+labels = dict(re.findall(r'label\("(\w+)", "([^"]+)"\)', widget_ui))
+assert widget_strings.keys() == labels.keys()
+for key, value in labels.items():
+    translations = widget_strings[key]["localizations"]
+    assert translations["en"]["stringUnit"]["value"] == value
+    for locale in ("pt-PT", "pt-BR"):
+        assert translations[locale]["stringUnit"]["value"].strip()
+print(f"OK: {len(labels)} widget and search strings in three languages")
 tabs = (views / "LCTabView.swift").read_text()
 home_view = (views / "AppList/LCHomeView.swift").read_text()
 assert "TabView(selection: $selection.page)" in home_view and ".tabViewStyle(.page(" in home_view

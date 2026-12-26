@@ -139,6 +139,7 @@ struct LCAppBanner: UIViewRepresentable {
             }
         }
         icon.site = homePin.site
+        homePin.searchResult?(icon)
         icon.update(model: appModel, dark: false, multitask: false)
         icon.accessibilityIdentifier = "tile\(appModel.index)"
     }
