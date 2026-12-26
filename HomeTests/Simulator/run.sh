@@ -79,12 +79,26 @@ if (( ${#tests[@]} )); then
         args+=("-only-testing:LauncherTests/LauncherTests/test$test")
     done
 fi
-set +e
-xcodebuild test-without-building "${args[@]}" -parallel-testing-enabled NO \
-    -resultBundlePath Result.xcresult 2>&1 | tee smoke.log | \
-    awk '/[Ee]rror:|Test Case |Test Suite |Testing failed|Executed [0-9]|TEST (FAILED|SUCCEEDED)/ {print substr($0,1,400); fflush()}'
-result=${PIPESTATUS[0]}
-set -e
+for attempt in 1 2; do
+    set +e
+    xcodebuild test-without-building "${args[@]}" -parallel-testing-enabled NO \
+        -resultBundlePath Result.xcresult 2>&1 | tee smoke.log | \
+        awk '/[Ee]rror:|Test Case |Test Suite |Testing failed|Executed [0-9]|TEST (FAILED|SUCCEEDED)/ {print substr($0,1,400); fflush()}'
+    result=${PIPESTATUS[0]}
+    set -e
+    # A cold simulator can fail to initialize XCTest's accessibility
+    # service. Reboot once only if no test has even started.
+    if [[ $result == 0 || $attempt == 2 ]] || grep -q 'Test Case .* started' smoke.log ||
+       ! grep -q 'Timed out waiting for AX loaded notification' smoke.log; then
+        break
+    fi
+    echo "Accessibility service failed before the first case. Rebooting the simulator once."
+    mv smoke.log smoke-startup.log
+    if [[ -d Result.xcresult ]]; then mv Result.xcresult Startup.xcresult; fi
+    xcrun simctl shutdown "$phone"
+    xcrun simctl bootstatus "$phone" -b > reboot.log 2>&1
+    xcrun simctl ui "$phone" appearance dark
+done
 if [[ $result != 0 ]]; then
     tail -20 smoke.log | cut -c1-350
     # Keep only the test host's diagnostic messages from this simulator.

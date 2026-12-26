@@ -38,6 +38,7 @@ struct LCHomeDragSite {
     let owner: LCHomeDrag
     let id: String
     let zone: LCHomeZone
+    let covered: Bool
     let lastMember: Bool
     let leaveFolder: () -> Void
     let turnPage: (Int) -> Void
@@ -62,6 +63,13 @@ class LCHomeDragControl: UIControl {
 
     var site: LCHomeDragSite? {
         didSet {
+            // The page and the open folder can belong to distinct hosting
+            // controllers. Keep drop geometry alive, but expose only the
+            // frontmost controls to VoiceOver, including after extraction.
+            if oldValue?.covered != site?.covered {
+                isAccessibilityElement = site?.covered != true
+                accessibilityElementsHidden = site?.covered == true
+            }
             // Search results cannot be dragged, so retain UIKit's native hold.
             if isContextMenuInteractionEnabled != (site == nil) { isContextMenuInteractionEnabled = site == nil }
             if oldValue?.owner === site?.owner { return }
@@ -94,9 +102,8 @@ class LCHomeDragControl: UIControl {
         }
     }
 
-    @discardableResult
-    func showMenu() -> UIButton? {
-        guard window != nil, isEnabled, let menu = actions?() else { return nil }
+    func showMenu() {
+        guard window != nil, isEnabled, site?.covered != true, let menu = actions?() else { return }
         if #available(iOS 17.4, *) {
             // Use a separate menu anchor so opening it can never trigger a launch.
             let anchor = MenuAnchor(frame: bounds)
@@ -106,11 +113,73 @@ class LCHomeDragControl: UIControl {
             anchor.showsMenuAsPrimaryAction = true
             addSubview(anchor)
             anchor.performPrimaryAction()
-            return anchor
         } else {
             showActions(menu)
-            return nil
         }
+    }
+
+    // Presenting a system menu while the finger is still down cancels the
+    // window's long press. Show only its top level during that interval.
+    // No action handlers, hit targets or accessibility nodes are duplicated.
+    func heldMenu(in window: UIWindow, beside icon: CGRect) -> UIView? {
+        guard let menu = actions?() else { return nil }
+        let safe = window.bounds.inset(by: window.safeAreaInsets).insetBy(dx: 10, dy: 8)
+        let width = min(safe.width, 262)
+        let below = safe.maxY - icon.maxY - 12
+        let above = icon.minY - safe.minY - 12
+        let available = max(above, below)
+        guard width >= 100, available >= 44 else { return nil }
+        let panel = UIVisualEffectView(effect: UIAccessibility.isReduceTransparencyEnabled
+            ? nil : UIBlurEffect(style: .systemMaterial))
+        if panel.effect == nil { panel.backgroundColor = .secondarySystemBackground }
+        panel.isUserInteractionEnabled = false
+        panel.accessibilityElementsHidden = true
+        panel.clipsToBounds = true
+        panel.layer.cornerCurve = .continuous
+        if #available(iOS 26, *) { panel.layer.cornerRadius = 24 }
+        else { panel.layer.cornerRadius = 14 }
+        let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let font = UIFont.preferredFont(forTextStyle: .body)
+        let height = max(44, ceil(font.lineHeight) + 18)
+        var y: CGFloat = 0
+        func append(_ item: UIMenuElement) {
+            if let section = item as? UIMenu, section.options.contains(.displayInline) {
+                if y > 0 { y += 6 }
+                section.children.forEach(append)
+                return
+            }
+            let action = item as? UIAction
+            guard action?.attributes.contains(.hidden) != true, y < available else { return }
+            let tint: UIColor = action?.attributes.contains(.disabled) == true ? .tertiaryLabel :
+                (action?.attributes.contains(.destructive) == true ? .systemRed : .label)
+            let image = item is UIMenu ? UIImage(systemName: "chevron.forward") : item.image
+            let row = UILabel(frame: CGRect(x: rtl && image != nil ? 48 : 16, y: y,
+                                            width: width - (image == nil ? 32 : 64), height: height))
+            row.font = font
+            row.text = item.title
+            row.textColor = tint
+            panel.contentView.addSubview(row)
+            if let image {
+                let glyph = UIImageView(image: image)
+                glyph.frame = CGRect(x: rtl ? 15 : width - 37, y: y + (height - 22) / 2, width: 22, height: 22)
+                glyph.tintColor = tint
+                glyph.contentMode = .scaleAspectFit
+                panel.contentView.addSubview(glyph)
+            }
+            if y > 0 {
+                let rule = UIView(frame: CGRect(x: 0, y: y, width: width, height: 1 / window.screen.scale))
+                rule.backgroundColor = .separator
+                panel.contentView.addSubview(rule)
+            }
+            y += height
+        }
+        menu.children.forEach(append)
+        guard y > 0 else { return nil }
+        let h = min(y, available)
+        let x = min(max(icon.midX - width / 2, safe.minX), safe.maxX - width)
+        panel.frame = CGRect(x: x, y: below >= h ? icon.maxY + 12 : icon.minY - 12 - h,
+                             width: width, height: h)
+        return panel
     }
 
     // Before performPrimaryAction(), present the same actions in a system sheet.
@@ -303,8 +372,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         var foldWork: DispatchWorkItem?
         private var emphasis: UIVisualEffectView?
         private var dwell: DispatchWorkItem?
-        private weak var menuAnchor: UIButton?
-        private(set) var showedMenu = false
+        private var menuPreview: UIView?
 
         init(site: LCHomeDragSite, control: LCHomeDragControl, window: UIWindow, start: CGPoint) {
             self.site = site
@@ -346,11 +414,16 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                             backdrop.effect = UIBlurEffect(style: .systemUltraThinMaterial)
                         }
                     }
-                    // UIKit owns the actions, nested menus and dismissal.
-                    // On older systems defer the action sheet to touch-up.
-                    if #available(iOS 17.4, *), let anchor = self.control?.showMenu() {
-                        self.menuAnchor = anchor
-                        self.showedMenu = true
+                    guard let panel = self.control?.heldMenu(in: window, beside: frame) else { return }
+                    window.insertSubview(panel, belowSubview: self.lifted)
+                    self.menuPreview = panel
+                    if !UIAccessibility.isReduceMotionEnabled {
+                        panel.alpha = 0
+                        panel.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
+                        UIView.animate(withDuration: 0.145, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) {
+                            panel.alpha = 1
+                            panel.transform = .identity
+                        }
                     }
                 }
                 dwell = work
@@ -366,10 +439,8 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         func removeEmphasis(immediate: Bool = false) {
             dwell?.cancel()
             dwell = nil
-            if moving, let anchor = menuAnchor {
-                anchor.interactions.compactMap { $0 as? UIContextMenuInteraction }.first?.dismissMenu()
-                menuAnchor = nil
-            }
+            menuPreview?.removeFromSuperview()
+            menuPreview = nil
             guard let backdrop = emphasis else { return }
             emphasis = nil
             if immediate {
@@ -554,7 +625,8 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         guard gestureRecognizer === hold, active == nil else { return false }
         var view = touch.view
         while let current = view {
-            if let icon = current as? LCHomeDragControl, icon.site?.owner === self, icon.isEnabled {
+            if let icon = current as? LCHomeDragControl, icon.site?.owner === self,
+               icon.site?.covered == false, icon.isEnabled {
                 hold.minimumPressDuration = editing ? 0.12 : 0.37
                 candidate = icon
                 start = touch.location(in: hold.view)
@@ -626,9 +698,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
                 reset()
                 token.finish(accepted: false, immediately: true)
                 if icon?.site?.id == token.site.id {
-                    if !editing {
-                        if !token.showedMenu { icon?.showMenu() }
-                    }
+                    if !editing { icon?.showMenu() }
                     else if let folder = icon as? LCHomeFolderIcon { folder.reveal(editing: false) }
                 }
             }

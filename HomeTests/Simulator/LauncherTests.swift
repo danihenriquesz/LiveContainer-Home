@@ -715,8 +715,10 @@ final class LauncherTests: XCTestCase {
 
     func testEditInsideFolder() {
         start(["-one"])
+        XCTAssertTrue(tile(2).isHittable)
         folder.tap()
         XCTAssertTrue(tile(0).waitForExistence(timeout: 5))
+        XCTAssertFalse(tile(2).exists)
         let blank = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
         blank.press(forDuration: 0.8)
         let badge = control("minus.local/sample1")
@@ -729,6 +731,7 @@ final class LauncherTests: XCTestCase {
         offPanel()
         XCTAssertTrue(control("done").waitForExistence(timeout: 5))
         XCTAssertTrue(folder.exists && tile(1).isHittable)
+        XCTAssertTrue(tile(2).isHittable)
         folder.tap()
         XCTAssertTrue(control("minus.local/sample0").waitForExistence(timeout: 4))
         center(control("minus.local/sample0")).tap()
@@ -815,10 +818,14 @@ final class LauncherTests: XCTestCase {
 
     func testStationaryMenu() {
         start()
-        center(tile(2)).press(forDuration: 0.7)
+        // Release after the hold preview. The shorter stationary path
+        // is exercised by editLook() and must expose the same actions.
+        center(tile(2)).press(forDuration: 1.15)
         picture("Menu")
         let command = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Containers")).firstMatch
         XCTAssertTrue(command.waitForExistence(timeout: 5))
+        XCTAssertTrue(command.isHittable)
+        XCTAssertFalse(control("done").exists)
     }
 
     func testFolderPages() {

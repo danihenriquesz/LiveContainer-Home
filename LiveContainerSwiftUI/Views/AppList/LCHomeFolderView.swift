@@ -354,6 +354,7 @@ struct LCHomeFolderPanel<Tile: View>: View {
         .onChange(of: session.closing) { receded = !$0 }
         .onChange(of: drag.editing) { if !$0 { commitName() } }
         .onReceive(drag.flow.$lifted) { if $0 != nil { commitName() } }
+        .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape) { dismissOrCommit() }
     }

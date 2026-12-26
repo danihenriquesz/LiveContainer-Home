@@ -160,6 +160,7 @@ struct LCHomeView: View {
         .scaleEffect(receded && !reduceMotion ? 1.035 : 1)
         .animation(reduceMotion ? nil : .easeInOut(duration: receded ? 0.215 : 0.19), value: receded)
         .allowsHitTesting(openFolder == nil && !searching)
+        .accessibilityElement(children: .contain)
         .accessibilityHidden(openFolder != nil || searching)
         .overlay {
             if let session, case let .folder(folder, members)? = apps.groups[session.id] {
@@ -406,6 +407,7 @@ struct LCHomeView: View {
     private func dragSite(id: String, zone: LCHomeZone, apps: Content, pages: Int,
                           turnInside: ((Int) -> Void)? = nil) -> LCHomeDragSite {
         LCHomeDragSite(owner: drag, id: id, zone: zone,
+            covered: openFolder != nil && (zone == .grid || zone == .dock),
             lastMember: apps.placement.containing(id)?.members.count == 1, leaveFolder: dismissFolder, turnPage: { step in
             if openFolder != nil, let turnInside { turnInside(step); return }
             guard pages > 1, !searching, openFolder == nil else { return }
@@ -571,7 +573,7 @@ struct LCHomeView: View {
             ForEach(Array(slots.suffix(remaining)), id: \.self) { shortcut in
                 let face = LCHomeShortcutIcon(symbol: shortcut.symbol, colors: shortcut.colors, size: metrics.icon, style: style)
                     .frame(maxWidth: .infinity)
-                if searching {
+                if searching || openFolder != nil {
                     face.accessibilityHidden(true)
                 } else {
                     Button {
@@ -613,7 +615,7 @@ struct LCHomeView: View {
         }
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
-        if searching {
+        if searching || openFolder != nil {
             face.accessibilityHidden(true)
         } else {
             Menu {
