@@ -136,13 +136,20 @@ struct LCHomeView: View {
     @State private var searching = false
     @State private var gallery: LCHomeWidget?
     @State private var widgetPreview: LCHomeWidget?
+    @State private var stackingOn: String?
     @State private var removingWidget: LCHomeWidget?
     @State private var gridPageCount = 1
     @State private var widgetLayout: LCHomeLayout?
     @State private var gridItemCount = 0
     private var widgets: [LCHomeWidget] {
         guard let widgetPreview else { return board.widgets }
-        return LCHomeWidget.placing(widgetPreview, in: board.widgets)
+        if stackingOn != nil { return resolvedWidgets }
+        return LCHomeWidget.placing(widgetPreview, in: resolvedWidgets)
+    }
+
+    private var resolvedWidgets: [LCHomeWidget] {
+        guard let widgetLayout else { return board.widgets }
+        return LCHomeWidgetGrid(board.widgets, layout: widgetLayout, itemCount: gridItemCount).resolved(board.widgets)
     }
 
     private var primary: Bool { shared.multiLCStatus != 2 }
@@ -222,7 +229,7 @@ struct LCHomeView: View {
         ), presenting: removingWidget) { widget in
             Button(LCHomeWidgetText.remove, role: .destructive) {
                 withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.89)) {
-                    board.saveWidgets(board.widgets.filter { $0.id != widget.id })
+                    board.saveWidgets(widget.removingFront(in: resolvedWidgets))
                 }
             }
             Button("lc.common.cancel".loc, role: .cancel) {}
@@ -286,6 +293,7 @@ struct LCHomeView: View {
             } label: { editLabel(LCHomeFolderText.edit) }
             .accessibilityIdentifier("home.edit")
             .opacity(pageOverview ? 0 : 1)
+            .offset(y: pageOverview && !reduceMotion ? -48 : 0)
             .disabled(pageOverview)
             Spacer()
             Button {
@@ -329,7 +337,7 @@ struct LCHomeView: View {
                 }
                 .simultaneousGesture(DragGesture(minimumDistance: 16, coordinateSpace: .global)
                     .onEnded { value in
-                        guard height >= layout.rowHeight, !drag.editing,
+                        guard height >= layout.rowHeight, !drag.editing, !drag.startsInStack(value.startLocation),
                               LCHomePull.opens(value.translation, predicted: value.predictedEndTranslation) else { return }
                         beginSearch()
                     })
@@ -345,20 +353,24 @@ struct LCHomeView: View {
                     if !topControls && drag.editing && !searching && openFolder == nil { editBar }
                 }
                 .zIndex(1)
-            if showDock { dock(apps, metrics: dockMetrics, pages: plan.count) }
+            if showDock {
+                dock(apps, metrics: dockMetrics, pages: plan.count)
+                    .offset(y: pageOverview && !reduceMotion ? dockMetrics.height + 70 : 0)
+            }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .allowsHitTesting(!pageOverview)
         .accessibilityHidden(pageOverview)
         .opacity(pageOverview ? 0 : 1)
-        .scaleEffect(pageOverview && !reduceMotion ? 0.73 : 1)
+        .scaleEffect(pageOverview && !reduceMotion ? 0.94 : 1)
         .overlay {
             if pageOverview {
                 VStack(spacing: 0) {
                     if !topControls { editBar }
                     previews(apps, plan: plan, grid: grid, size: size, margin: margin)
                 }
-                .transition(reduceMotion ? .opacity : .scale(scale: 1.28).combined(with: .opacity))
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .identity,
+                    removal: .scale(scale: 1.65).combined(with: .opacity)))
                 .accessibilityAction(.escape) { overview(false) }
             }
         }
@@ -366,58 +378,80 @@ struct LCHomeView: View {
 
     private func overview(_ show: Bool) {
         activity.reset()
-        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.46, dampingFraction: 0.88)) {
+        withAnimation(reduceMotion ? .easeOut(duration: 0.12) : .timingCurve(0.23, 0.52, 0.24, 1, duration: show ? 0.29 : 0.32)) {
             pageOverview = show
         }
     }
 
     private func previews(_ apps: Content, plan: LCHomePages, grid: LCHomeWidgetGrid,
                           size: CGSize, margin: CGFloat) -> some View {
-        let scale = max(0.1, (size.width - 72) / (3 * max(1, size.width)))
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
-        return ScrollView {
-            LazyVGrid(columns: columns, spacing: 18) {
-                ForEach(0..<plan.total, id: \.self) { i in
-                    let visible = plan.visible.contains(i)
-                    VStack(spacing: 0) {
-                        Button {
-                            if !visible { board.setHiddenPages(board.hiddenPages.subtracting([i])) }
-                            page = plan.visible.filter { $0 < i }.count
-                            overview(false)
-                        } label: {
-                            miniature(apps, index: i, plan: plan, grid: grid, size: size, margin: margin)
-                                .scaleEffect(scale)
-                                .frame(width: size.width * scale, height: size.height * scale)
-                                .background(Color.black.opacity(0.22))
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                    .strokeBorder(.white.opacity(plan.physical(page) == i ? 0.86 : 0.15), lineWidth: 2))
-                        }
-                        .accessibilityLabel(Text("\(i + 1) / \(plan.total)"))
-                        .accessibilityIdentifier("home.preview.\(i)")
-                        Button {
-                            guard !visible || plan.count > 1 else { return }
-                            var next = Set(0..<plan.total).subtracting(plan.visible)
-                            if visible { next.insert(i) } else { next.remove(i) }
-                            let before = plan.physical(page)
-                            let kept = (0..<plan.total).filter { !next.contains($0) }
-                            page = min(kept.count - 1, kept.filter { $0 < before }.count)
-                            board.setHiddenPages(next)
-                        } label: {
-                            Image(systemName: visible ? "checkmark.circle.fill" : "circle")
-                                .font(.system(size: 23)).foregroundColor(.white)
+        let side = min(126, size.width * 0.237)
+        let height = min(1.76 * side, max(side, size.height * 0.275))
+        let scale = min(side / max(1, size.width), height / max(1, size.height))
+        let gap = min(34, size.width * 0.072)
+        let columns = Array(repeating: GridItem(.fixed(side), spacing: gap), count: 3)
+        let selected = plan.physical(page)
+        let top = min(62, max(8, size.height * 0.087))
+        return ScrollViewReader { reader in
+            ScrollView(showsIndicators: false) {
+                LazyVGrid(columns: columns, spacing: 30) {
+                    ForEach(0..<plan.total, id: \.self) { i in
+                        let visible = plan.visible.contains(i)
+                        VStack(spacing: 5) {
+                            Button {
+                                if !visible { board.setHiddenPages(board.hiddenPages.subtracting([i])) }
+                                page = plan.visible.filter { $0 < i }.count
+                                overview(false)
+                            } label: {
+                                miniature(apps, index: i, plan: plan, grid: grid, size: size, margin: margin)
+                                    .scaleEffect(scale, anchor: .top)
+                                    .frame(width: side, height: height, alignment: .top)
+                                    .background(opaqueLauncher ? Color(white: 0.14) : Color(white: 0.30).opacity(0.43))
+                                    .clipShape(RoundedRectangle(cornerRadius: side * 0.145, style: .continuous))
+                                    .opacity(visible ? 1 : 0.55)
+                                    .contentShape(Rectangle())
+                            }
+                            .accessibilityLabel(Text("\(i + 1) / \(plan.total)"))
+                            .accessibilityIdentifier("home.preview.\(i)")
+                            Button {
+                                guard !visible || plan.count > 1 else { return }
+                                var next = Set(0..<plan.total).subtracting(plan.visible)
+                                if visible { next.insert(i) } else { next.remove(i) }
+                                let before = plan.physical(page)
+                                let kept = (0..<plan.total).filter { !next.contains($0) }
+                                page = min(kept.count - 1, kept.filter { $0 < before }.count)
+                                board.setHiddenPages(next)
+                            } label: {
+                                ZStack {
+                                    Circle().fill(Color(white: 0.37).opacity(0.44))
+                                    if visible {
+                                        Image(systemName: "checkmark").font(.system(size: 16, weight: .semibold))
+                                            .foregroundColor(.white)
+                                    } else {
+                                        Circle().strokeBorder(.white.opacity(0.48), lineWidth: 1.5)
+                                    }
+                                }
+                                .frame(width: 36, height: 36)
                                 .frame(width: 44, height: 44).contentShape(Rectangle())
+                            }
+                            .disabled(visible && plan.count == 1)
+                            .accessibilityLabel(Text("\(i + 1) / \(plan.total)"))
+                            .accessibilityAddTraits(visible ? .isSelected : [])
+                            .accessibilityIdentifier("home.visible.\(i)")
                         }
-                        .disabled(visible && plan.count == 1)
-                        .accessibilityLabel(Text("\(i + 1) / \(plan.total)"))
-                        .accessibilityAddTraits(visible ? .isSelected : [])
-                        .accessibilityIdentifier("home.visible.\(i)")
+                        .id(i)
+                        .modifier(LCHomePageArrival(index: i, current: selected, size: size, side: side, height: height, top: top))
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(.top, top).padding(.bottom, 16)
+                .frame(maxWidth: .infinity)
+                .onAppear {
+                    if CGFloat(selected / 3) * (height + 79) + height + 49 + top > size.height {
+                        reader.scrollTo(selected, anchor: .center)
                     }
                 }
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 16)
         }
     }
 
@@ -445,9 +479,12 @@ struct LCHomeView: View {
             ForEach(widgets) { widget in
                 if let spot = grid.spots[widget.id], spot.page == index {
                     let rect = spot.frame(in: box, layout: layout, margin: margin, top: 24, rtl: false)
-                    LCHomeWidgetArt(face: widget.face, city: widget.cityIdentifier, site: nil, live: false)
-                        .frame(width: rect.width, height: rect.height)
-                        .padding(.leading, rect.minX).padding(.top, rect.minY)
+                    VStack(spacing: 5) {
+                        LCHomeWidgetArt(face: widget.face, city: widget.cityIdentifier, site: nil, live: false)
+                            .frame(width: rect.width, height: rect.height)
+                        if names { caption(widget.face.provider) }
+                    }
+                    .padding(.leading, rect.minX).padding(.top, rect.minY)
                 }
             }
         }
@@ -593,10 +630,19 @@ struct LCHomeView: View {
         withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.9)) { gallery = value }
     }
 
-    private func saveWidget(_ widget: LCHomeWidget) {
+    private func saveWidget(_ widget: LCHomeWidget, stacking target: String? = nil, detach: Bool = false) {
         withAnimation(reduceMotion ? nil : .spring(response: 0.31, dampingFraction: 0.87)) {
             widgetPreview = nil
-            var next = LCHomeWidget.placing(widget, in: board.widgets)
+            stackingOn = nil
+            let current = resolvedWidgets
+            var next: [LCHomeWidget]
+            if detach {
+                next = widget.removingFront(in: current, detach: true)
+            } else if let peer = current.first(where: { $0.id == target && $0.accepts(widget) }) {
+                next = [widget.placing(on: peer)] + current.filter { $0.id != peer.id && $0.id != widget.id }
+            } else {
+                next = LCHomeWidget.placing(widget, in: current)
+            }
             if let layout = widgetLayout, layout.columns == 4, layout.rows >= 4 {
                 next = LCHomeWidgetGrid(next, layout: layout, itemCount: gridItemCount).resolved(next)
             }
@@ -608,10 +654,12 @@ struct LCHomeView: View {
     private func widgetSite(_ widget: LCHomeWidget, apps: Content, pages: Int) -> LCHomeDragSite {
         var site = dragSite(id: widget.id, zone: .grid, apps: apps, pages: pages)
         site.widget = widget
-        site.positionWidget = { proposal, commit in
-            if let proposal, commit { saveWidget(proposal) }
+        site.widgetPeers = resolvedWidgets
+        site.positionWidget = { proposal, target, commit in
+            if let proposal, commit { saveWidget(proposal, stacking: target) }
             else {
                 if proposal != nil && gallery != nil { showGallery(nil) }
+                stackingOn = target
                 widgetPreview = proposal
             }
         }
@@ -649,6 +697,11 @@ struct LCHomeView: View {
                                        children: sizes))
                 children.append(edit)
             }
+            if widget.count > 1 {
+                children.append(UIAction(title: LCHomeWidgetText.separate, image: UIImage(systemName: "square.on.square")) { _ in
+                    saveWidget(widget, detach: true)
+                })
+            }
             children.append(UIAction(title: LCHomeWidgetText.home, image: UIImage(systemName: "iphone")) { _ in
                 drag.setEditing(true)
             })
@@ -659,17 +712,42 @@ struct LCHomeView: View {
         return VStack(spacing: 5) {
             LCHomeWidgetArt(face: widget.face, city: widget.cityIdentifier, site: site, live: !covered && gallery == nil,
                             identifier: "home.widget." + widget.face.rawValue, menu: menu,
-                            tap: { showGallery(widget) })
+                            tap: { showGallery(widget) }, turn: widget.count > 1 ? { step in
+                                guard !drag.isDragging else { return }
+                                board.saveWidgets(board.widgets.map { $0.id == widget.id ? $0.turning(step) : $0 })
+                            } : nil)
                 .frame(width: frame.width, height: frame.height)
                 .shadow(color: .black.opacity(0.16), radius: 5, y: 3)
+                .overlay {
+                    if stackingOn == widget.id || widget.count > 1 {
+                        RoundedRectangle(cornerRadius: frame.height * LCHomeWidget.corner, style: .continuous)
+                            .strokeBorder(.white.opacity(stackingOn == widget.id ? 0.42 : 0.09), lineWidth: 3)
+                            .padding(-3)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .overlay(alignment: .trailing) {
+                    if widget.count > 1 {
+                        VStack(spacing: 6) {
+                            ForEach(0..<widget.count, id: \.self) { i in
+                                Circle().fill(Color.white.opacity(i == widget.index ? 1 : 0.43))
+                                    .frame(width: 5, height: 5)
+                            }
+                        }
+                        .shadow(radius: 1.5).padding(.trailing, -11)
+                        .accessibilityHidden(true).allowsHitTesting(false)
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
-                    if drag.editing && !covered && widgetPreview == nil {
+                    if drag.editing && !covered && widgetPreview == nil && widget.face.isCalendar && widget.count == 1 {
                         LCHomeWidgetGrip(size: widget.size, resize: changeSize)
                     }
                 }
             if names { caption(widget.face.provider) }
         }
         .frame(width: frame.width)
+        .scaleEffect(stackingOn == widget.id && !reduceMotion ? 1.045 : 1)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: stackingOn == widget.id)
         .modifier(LCHomeEditingTile(flow: drag.flow, id: widget.id, editing: drag.editing && !covered,
                                     size: frame.width, label: LCHomeWidgetText.remove + ", " + widget.face.title,
                                     minus: { removingWidget = widget }))
@@ -1159,7 +1237,13 @@ private struct LCHomeSearchPanel<Tile: View>: View {
     let tile: (Item, CGFloat, Bool, LCHomeSearchTargets) -> Tile
     @State private var targets = LCHomeSearchTargets()
     @State private var query = ""
-    @AppStorage("LCHomeExpandedSuggestions") private var showBothRows = false
+    @AppStorage("LCHomeExpandedSuggestions") private var savedExpansion = false
+    @State private var showBothRows = false
+    private var expansionAnimation: Animation? {
+        guard !reduceMotion else { return nil }
+        return showBothRows ? .timingCurve(0.23, 0.32, 0.15, 1, duration: 0.411)
+                            : .timingCurve(0.26, 0.55, 0.16, 1, duration: 0.448)
+    }
     @State private var expanded = false
     @State private var appeared = false
     @State private var focus = false
@@ -1183,27 +1267,17 @@ private struct LCHomeSearchPanel<Tile: View>: View {
     var body: some View {
         let results = ranked()
         let hit = browse ? nil : results.first
-        let hits = browse ? (showBothRows ? 8 : 4) : LCHomeSearchRank.topCount(results.prefix(4).map { $0.model.homeName }, query: term)
+        let hits = browse ? 8 : LCHomeSearchRank.topCount(results.prefix(4).map { $0.model.homeName }, query: term)
         return GeometryReader { proxy in
             let width = min(570, max(1, proxy.size.width - 36))
-            let columns = 4
-            let size = min(61, max(34, (width - 8) / CGFloat(columns) * 0.70))
+            let size = min(64, max(34, (width - 8) * 0.168))
             VStack(spacing: 6) {
                 GeometryReader { available in
                     ScrollView {
                     VStack(alignment: .leading, spacing: 3) {
                         if !results.isEmpty {
                             title(browse ? LCHomeFolderText.suggestions : Labels.top, more: browse && results.count > 4)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(minimum: 0), spacing: 0),
-                                                     count: columns), spacing: 16) {
-                                ForEach(results.prefix(hits)) { item in
-                                    tile(item, size, true, targets)
-                                        .transition(.opacity)
-                                }
-                            }
-                            .padding(.horizontal, 4).padding(.top, 19).padding(.bottom, 12)
-                            .background(plate)
-                            .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+                            suggestionGrid(Array(results.prefix(hits)), size: size)
                             .padding(.bottom, 7)
                         } else if browse {
                             Text("lc.home.none".loc).font(.headline).padding(.top, 40)
@@ -1251,7 +1325,8 @@ private struct LCHomeSearchPanel<Tile: View>: View {
                         }
                     }
                     .frame(width: width)
-                    .padding(.top, 3)
+                    .animation(expansionAnimation, value: showBothRows)
+                    .padding(.top, 9)
                     .frame(maxWidth: .infinity, minHeight: available.size.height, alignment: .top)
                     // The scroll view itself consumes touches. Its full-height
                     // content needs a tappable background beneath the controls.
@@ -1290,7 +1365,45 @@ private struct LCHomeSearchPanel<Tile: View>: View {
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, cancel)
         .onChange(of: term) { _ in expanded = false }
-        .onAppear { appeared = true; focus = true }
+        .onAppear { showBothRows = savedExpansion; appeared = true; focus = true }
+    }
+
+    // Keep both rows at their final coordinates. Animate one clipping
+    // boundary so a quick reversal can start at the presentation height.
+    private func suggestionGrid(_ items: [Item], size: CGFloat) -> some View {
+        let open = browse && items.count > 4 && showBothRows
+        let height = size + 53
+        let pitch = size + 34
+        let fade = Animation.easeInOut(duration: open ? 0.265 : 0.205).delay(open ? 0.055 : 0)
+        return VStack(spacing: 0) {
+            suggestionRow(Array(items.prefix(4)), size: size)
+            if items.count > 4 {
+                suggestionRow(Array(items.dropFirst(4).prefix(4)), size: size)
+                    .opacity(open ? 1 : 0)
+                    .animation(reduceMotion ? nil : fade, value: open)
+                    .allowsHitTesting(open)
+                    .accessibilityHidden(!open)
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 19)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(height: height + (open ? pitch : 0), alignment: .top)
+        .background(plate)
+        .clipShape(RoundedRectangle(cornerRadius: 19, style: .continuous))
+    }
+
+    private func suggestionRow(_ items: [Item], size: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(items) { item in
+                tile(item, size, true, targets)
+                    .frame(maxWidth: .infinity)
+            }
+            ForEach(items.count..<4, id: \.self) { _ in
+                Color.clear.frame(maxWidth: .infinity).allowsHitTesting(false)
+            }
+        }
+        .frame(height: size + 34, alignment: .top)
     }
 
     private var plate: some View {
@@ -1304,8 +1417,11 @@ private struct LCHomeSearchPanel<Tile: View>: View {
             Spacer()
             if more {
                 Button((browse ? showBothRows : expanded) ? LCHomeFolderText.less : LCHomeFolderText.more) {
-                    withAnimation(reduceMotion ? nil : .timingCurve(0.20, 0.48, 0.30, 1, duration: 0.30)) {
-                        if browse { showBothRows.toggle() } else { expanded.toggle() }
+                    if browse {
+                        showBothRows.toggle()
+                        savedExpansion = showBothRows
+                    } else {
+                        withAnimation(expansionAnimation) { expanded.toggle() }
                     }
                 }
                 .accessibilityIdentifier(browse ? "home.expandSuggestions" : "home.expandSearch")
@@ -1323,8 +1439,10 @@ private struct LCHomeSearchPanel<Tile: View>: View {
                     .background(color, in: RoundedRectangle(cornerRadius: 6))
                 Text(verbatim: title).font(.system(size: 16, weight: .semibold))
                 Spacer()
+                Image(systemName: id == "install" ? "square.and.arrow.down" : "arrow.up.forward.circle")
+                    .font(.system(size: 16)).foregroundColor(.white.opacity(0.66))
             }
-            .frame(minHeight: 45).contentShape(Rectangle())
+            .frame(minHeight: 50).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("home.quick." + id)
@@ -1470,5 +1588,36 @@ private struct LCHomeNativePages: View {
             .modifier(LCHomeSwipeObserver(activity: activity, drag: drag, page: page,
                                           count: count, width: width))
         }
+    }
+}
+
+// The page host is replaced by a ScrollView. Animate the cards themselves
+// on appearance, including when SwiftUI reuses the parent overlay.
+private struct LCHomePageArrival: ViewModifier {
+    let index: Int
+    let current: Int
+    let size: CGSize
+    let side: CGFloat
+    let height: CGFloat
+    let top: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var arrived = false
+
+    func body(content: Content) -> some View {
+        let x = CGFloat(index % 3 - 1) * (side + min(34, size.width * 0.072))
+        let y = top + CGFloat(index / 3) * (height + 79) + height / 2
+        let travel = CGFloat(index - current) * size.width - x
+        let zoom = min(4.22, size.width / max(1, side))
+        let delay = 0.069 * Double(min(6, abs(index - current)))
+        let settled = arrived || reduceMotion
+        return content
+            .scaleEffect(settled ? 1 : zoom)
+            .offset(x: settled ? 0 : travel, y: settled ? 0 : size.height / 2 - y + 24 * (zoom - 1))
+            .opacity(settled || index == current ? 1 : 0)
+            .onAppear {
+                withAnimation(reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.86).delay(delay)) {
+                    arrived = true
+                }
+            }
     }
 }

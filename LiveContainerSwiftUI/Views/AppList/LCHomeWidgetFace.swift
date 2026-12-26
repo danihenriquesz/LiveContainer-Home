@@ -13,6 +13,7 @@ enum LCHomeWidgetText {
     static let remove = label("remove", "Remove Widget")
     static let edit = label("edit", "Edit Widget")
     static let resize = label("resize", "Resize Widget")
+    static let separate = label("separate", "Move Out of Stack")
     static let home = label("home", "Edit Home Screen")
     static let clock = label("clock", "Clock")
     static let city = label("city", "City")
@@ -95,6 +96,7 @@ private struct LCHomeWidgetDrawing {
     let ink = UIColor.label
     let accent = UIColor(red: 1, green: 0.53, blue: 0, alpha: 1)
     var animateDial: ((LCHomeClockDial) -> Void)? = nil
+    var animateTicks: ((CGRect, CGFloat, UIColor) -> Void)? = nil
     var calendar: Calendar { Calendar.autoupdatingCurrent }
 
     func draw(_ rect: CGRect, context c: CGContext) {
@@ -231,40 +233,34 @@ private struct LCHomeWidgetDrawing {
     private func digitalDial(_ box: CGRect, zone: Calendar, dark: Bool, city: String?, context c: CGContext) {
         let side = min(box.width, box.height)
         let ink: UIColor = dark ? .white : .black
-        let paper: UIColor = dark ? .black : UIColor(white: 0.96, alpha: 1)
+        let paper: UIColor = dark ? .black : .white
         paper.setFill()
-        UIBezierPath(roundedRect: box, cornerRadius: 0.168 * side).fill()
+        if box.width == box.height && box.minX == 0 && city == nil {
+            c.fill(box)
+        } else {
+            UIBezierPath(roundedRect: box, cornerRadius: LCHomeWidget.corner * side).fill()
+        }
         c.saveGState()
         defer { c.restoreGState() }
         c.translateBy(x: box.midX, y: box.midY)
-        c.setStrokeColor(ink.withAlphaComponent(0.56).cgColor)
-        for i in 0..<60 {
-            let angle = CGFloat(i) * .pi / 30
-            let dx = sin(angle), dy = -cos(angle)
-            let radius = side * min(0.61, 0.46 / max(abs(dx), abs(dy)))
-            let start = radius - side * (i % 5 == 0 ? 0.064 : 0.027)
-            c.setLineWidth(side * (i % 5 == 0 ? 0.018 : 0.009))
-            c.move(to: CGPoint(x: start * dx, y: start * dy))
-            c.addLine(to: CGPoint(x: radius * dx, y: radius * dy))
-            c.strokePath()
-        }
-        let format = DateFormatter()
-        format.locale = .autoupdatingCurrent
-        format.timeZone = zone.timeZone
-        let hour = zone.component(.hour, from: now) % 12
-        if DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true {
-            format.dateFormat = "h:mm"
+        let phase = LCHomeClockPhase(now, calendar: zone)
+        if let animateTicks {
+            animateTicks(box, phase.second, ink)
         } else {
-            format.dateFormat = "H:mm"
+            c.setLineCap(.round)
+            c.setLineWidth(side * 0.011)
+            for i in 0..<60 {
+                let age = (phase.second + 60 - CGFloat(i)).truncatingRemainder(dividingBy: 60)
+                c.setStrokeColor(ink.withAlphaComponent(1 - age * 0.91 / 60).cgColor)
+                c.addPath(LCHomeDigital.tick(i, side: side))
+                c.strokePath()
+            }
         }
-        let value = format.string(from: now) as NSString
-        let font = UIFont.monospacedDigitSystemFont(ofSize: side * 0.54, weight: .bold)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: ink]
-        let measure = value.size(withAttributes: attrs)
-        c.saveGState()
-        c.scaleBy(x: side * (hour == 10 || hour == 11 || hour == 0 ? 0.72 : 0.67) / max(1, measure.width), y: 1)
-        value.draw(at: CGPoint(x: -measure.width / 2, y: -measure.height / 2), withAttributes: attrs)
-        c.restoreGState()
+        let usesPeriod = DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current)?.contains("a") == true
+        let hour = zone.component(.hour, from: now)
+        let display = usesPeriod ? (hour + 11) % 12 + 1 : hour
+        let value = String(format: "%d:%02d", display, zone.component(.minute, from: now))
+        LCHomeDigital.draw(value, side: side, ink: ink, in: c)
         if let city {
             text(city, at: CGPoint(x: 0, y: -side * 0.293), size: side * 0.09, width: side * 0.46,
                  color: ink, weight: .semibold)
@@ -302,7 +298,7 @@ private struct LCHomeWidgetDrawing {
         let today = cal.component(.day, from: now)
         let side = min(box.width, box.height)
         let weeks = (offset + range.count + 6) / 7
-        let dx = side * 0.126, dy = side * (weeks > 5 ? 0.103 : 0.119)
+        let dx = side * 0.1245, dy = side * (weeks > 5 ? 0.103 : 0.1195)
         let red = dark ? UIColor(red: 1, green: 0.271, blue: 0.227, alpha: 1) : UIColor.systemRed
         let muted = dark ? UIColor(red: 0.60, green: 0.60, blue: 0.625, alpha: 1) : UIColor.secondaryLabel
         let label = now.formatted(.dateTime.month(.wide)).localizedUppercase as NSString
@@ -317,7 +313,7 @@ private struct LCHomeWidgetDrawing {
             let index = (i + cal.firstWeekday - 1) % 7
             let initial = initials[index]
             let name = initials.filter { $0 == initial }.count > 1 ? String(short[index].prefix(2)) : initial
-            let p = CGPoint(x: box.midX + CGFloat(i - 3) * dx, y: box.midY - side * 0.240)
+            let p = CGPoint(x: box.midX + CGFloat(i - 3) * dx, y: box.midY - side * 0.238)
             let weekend = cal.date(byAdding: .day, value: i - offset, to: start).map { cal.isDateInWeekend($0) } ?? false
             text(name, at: p, size: side * 0.06, width: dx,
                  color: weekend ? muted : ink, weight: .medium)
@@ -325,14 +321,14 @@ private struct LCHomeWidgetDrawing {
         for day in range {
             let index = offset + day - 1
             let p = CGPoint(x: box.midX + CGFloat(index % 7 - 3) * dx,
-                            y: box.midY - side * (weeks > 5 ? 0.126 : 0.114) + CGFloat(index / 7) * dy)
+                            y: box.midY - side * (weeks > 5 ? 0.126 : 0.113) + CGFloat(index / 7) * dy)
             if day == today {
                 red.setFill()
                 let d = min(dy, side * 0.105)
                 c.fillEllipse(in: CGRect(x: p.x - d / 2, y: p.y - d / 2, width: d, height: d))
             }
             let weekend = cal.date(byAdding: .day, value: day - 1, to: start).map { cal.isDateInWeekend($0) } ?? false
-            text(String(day), at: p, size: side * 0.065, width: dx * 0.94,
+            text(String(day), at: p, size: side * 0.063, width: dx * 0.94,
                  color: day == today ? .white : (weekend ? muted : ink), weight: .medium, mono: true)
         }
     }
@@ -344,6 +340,14 @@ final class LCHomeWidgetControl: LCHomeDragControl {
     var face: LCHomeWidget.Face = .clock
     private var city: String?
     var tap: (() -> Void)?
+    var turn: ((Int) -> Void)? {
+        didSet {
+            for swipe in swipes { swipe.isEnabled = turn != nil }
+            if turn != nil { accessibilityTraits.insert(.adjustable) }
+            else { accessibilityTraits.remove(.adjustable) }
+        }
+    }
+    private var swipes: [UISwipeGestureRecognizer] = []
     private var timer: Timer?
     private var running = false
     private var hands: [CALayer] = []
@@ -358,6 +362,13 @@ final class LCHomeWidgetControl: LCHomeDragControl {
         isAccessibilityElement = true
         accessibilityTraits = .button
         addTarget(self, action: #selector(open), for: .touchUpInside)
+        for direction in [UISwipeGestureRecognizer.Direction.up, .down] {
+            let swipe = UISwipeGestureRecognizer(target: self, action: #selector(swipeCard(_:)))
+            swipe.direction = direction
+            swipe.isEnabled = false
+            addGestureRecognizer(swipe)
+            swipes.append(swipe)
+        }
         for name in [UIApplication.significantTimeChangeNotification,
                      UIApplication.didBecomeActiveNotification, UIAccessibility.reduceMotionStatusDidChangeNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(schedule), name: name, object: nil)
@@ -365,6 +376,23 @@ final class LCHomeWidgetControl: LCHomeDragControl {
     }
     required init?(coder: NSCoder) { nil }
     deinit { timer?.invalidate() }
+
+    @objc private func swipeCard(_ swipe: UISwipeGestureRecognizer) {
+        turnCard(swipe.direction == .up ? 1 : -1)
+    }
+    override func accessibilityIncrement() { turnCard(1) }
+    override func accessibilityDecrement() { turnCard(-1) }
+
+    private func turnCard(_ step: Int) {
+        guard let turn, site?.owner.isDragging != true else { return }
+        let transition = CATransition()
+        transition.type = UIAccessibility.isReduceMotionEnabled ? .fade : .push
+        transition.subtype = step > 0 ? .fromTop : .fromBottom
+        transition.duration = UIAccessibility.isReduceMotionEnabled ? 0.12 : 0.32
+        transition.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.75, 0.3, 1)
+        layer.add(transition, forKey: "card")
+        turn(step)
+    }
 
     @objc private func open() {
         guard site?.owner.isDragging != true else { return }
@@ -376,7 +404,7 @@ final class LCHomeWidgetControl: LCHomeDragControl {
         super.layoutSubviews()
         guard lastBounds != bounds else { return }
         lastBounds = bounds
-        layer.cornerRadius = min(bounds.width, bounds.height) * 0.168
+        layer.cornerRadius = min(bounds.width, bounds.height) * LCHomeWidget.corner
     }
 
     override func didMoveToWindow() {
@@ -408,7 +436,7 @@ final class LCHomeWidgetControl: LCHomeDragControl {
         clearHands()
         refresh()
         guard running, window != nil else { return }
-        let interval: TimeInterval = face.isCalendar || sweeps || face == .cityDigital || (face == .digital && bounds.width <= 1.45 * bounds.height) ? 60 : 1
+        let interval: TimeInterval = face.isCalendar || sweeps ? 60 : 1
         let next = (floor(Date.timeIntervalSinceReferenceDate / interval) + 1) * interval + 0.01
         let timer = Timer(fire: Date(timeIntervalSinceReferenceDate: next), interval: interval,
                           repeats: true) { [weak self] _ in self?.refresh() }
@@ -483,17 +511,63 @@ final class LCHomeWidgetControl: LCHomeDragControl {
         pin(0.019, dial.background)
     }
 
+    private func installTicks(_ rect: CGRect, second: CGFloat, ink: UIColor, sampled: CFTimeInterval) {
+        let side = min(rect.width, rect.height)
+        let path = CGMutablePath()
+        for i in 0..<60 { path.addPath(LCHomeDigital.tick(i, side: side)) }
+        let mask = CAShapeLayer()
+        mask.bounds = CGRect(x: -side / 2, y: -side / 2, width: side, height: side)
+        mask.position = CGPoint(x: rect.width / 2, y: rect.height / 2)
+        mask.path = path
+        mask.strokeColor = UIColor.black.cgColor
+        mask.fillColor = nil
+        mask.lineWidth = 0.011 * side
+        mask.lineCap = .round
+        mask.contentsScale = traitCollection.displayScale
+
+        let rim = CALayer()
+        rim.frame = rect
+        rim.mask = mask
+        let sweep = CAGradientLayer()
+        sweep.type = .conic
+        sweep.startPoint = CGPoint(x: 0.5, y: 0.5)
+        sweep.endPoint = CGPoint(x: 0.5, y: 0)
+        sweep.colors = [ink.withAlphaComponent(0.09).cgColor, ink.cgColor, ink.cgColor]
+        sweep.locations = [0, 0.94, 1]
+        // Only the gradient turns. The mask and the numerals stay still.
+        sweep.bounds = CGRect(x: 0, y: 0, width: 1.5 * side, height: 1.5 * side)
+        sweep.position = mask.position
+        let angle = second * .pi / 30
+        sweep.transform = CATransform3DMakeRotation(angle, 0, 0, 1)
+        rim.addSublayer(sweep)
+        layer.addSublayer(rim)
+        hands.append(rim)
+        let revolution = CABasicAnimation(keyPath: "transform.rotation.z")
+        revolution.fromValue = angle
+        revolution.toValue = angle + 2 * CGFloat.pi
+        revolution.duration = 60
+        revolution.beginTime = sweep.convertTime(sampled, from: nil)
+        revolution.timingFunction = CAMediaTimingFunction(name: .linear)
+        revolution.repeatCount = .infinity
+        sweep.add(revolution, forKey: "seconds")
+    }
+
     override func draw(_ rect: CGRect) {
         guard let c = UIGraphicsGetCurrentContext() else { return }
         let sampled = CACurrentMediaTime()
         var drawing = LCHomeWidgetDrawing(face: face, now: Date(), dark: traitCollection.userInterfaceStyle == .dark, city: city)
         var dials = [LCHomeClockDial]()
-        if sweeps { drawing.animateDial = { dials.append($0) } }
+        var ring: (CGRect, CGFloat, UIColor)?
+        if sweeps {
+            drawing.animateDial = { dials.append($0) }
+            drawing.animateTicks = { ring = ($0, $1, $2) }
+        }
         drawing.draw(bounds, context: c)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         clearHands()
         for dial in dials { install(dial, accent: drawing.accent, sampled: sampled) }
+        if let ring { installTicks(ring.0, second: ring.1, ink: ring.2, sampled: sampled) }
         CATransaction.commit()
     }
 
@@ -513,6 +587,7 @@ struct LCHomeWidgetArt: UIViewRepresentable {
     var identifier = ""
     var menu: (() -> UIMenu?)?
     var tap: (() -> Void)?
+    var turn: ((Int) -> Void)? = nil
     @Environment(\.scenePhase) private var phase
 
     func makeUIView(context: Context) -> LCHomeWidgetControl { LCHomeWidgetControl(frame: .zero) }
@@ -520,7 +595,153 @@ struct LCHomeWidgetArt: UIViewRepresentable {
         control.site = site
         control.actions = menu
         control.tap = tap
+        control.turn = turn
         control.accessibilityIdentifier = identifier
         control.update(face, city: city, live: live && phase == .active)
+    }
+}
+
+// Geometry in a 510-unit artboard. The colon has its own circular counters.
+// Only unusually wide four-digit times need horizontal fitting.
+private enum LCHomeDigital {
+    static func tick(_ index: Int, side: CGFloat) -> CGPath {
+        let a = CGFloat(index) * .pi / 30
+        let dx = sin(a), dy = -cos(a)
+        let r = min(0.58, 0.438 / max(abs(dx), abs(dy)))
+        let line = CGMutablePath()
+        line.move(to: CGPoint(x: side * (r - 0.014) * dx, y: side * (r - 0.014) * dy))
+        line.addLine(to: CGPoint(x: side * (r + 0.014) * dx, y: side * (r + 0.014) * dy))
+        return line
+    }
+
+    static func draw(_ string: String, side: CGFloat, ink: UIColor, in c: CGContext) {
+        let digits = Array(string)
+        func width(_ digit: Character) -> CGFloat {
+            switch digit {
+            case ":": return 34
+            case "1": return 57
+            case "7": return 81
+            default: return 88
+            }
+        }
+        let total = digits.reduce(CGFloat.zero) { $0 + width($1) } + 13 * CGFloat(digits.count - 1)
+        let scale = side / 510
+        c.saveGState()
+        defer { c.restoreGState() }
+        c.scaleBy(x: scale * min(1, 396 / total), y: scale)
+        c.translateBy(x: -total / 2, y: -100)
+        c.setFillColor(ink.cgColor)
+        c.setStrokeColor(ink.cgColor)
+        c.setLineWidth(27)
+        c.setLineJoin(.round)
+        c.setLineCap(.butt)
+        for digit in digits {
+            drawDigit(digit, in: c)
+            c.translateBy(x: width(digit) + 13, y: 0)
+        }
+    }
+
+    private static func drawDigit(_ digit: Character, in c: CGContext) {
+        func block(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) {
+            let rect = CGRect(x: x, y: y, width: w, height: h)
+            c.addPath(CGPath(roundedRect: rect, cornerWidth: 5, cornerHeight: 5, transform: nil))
+            c.fillPath()
+        }
+        func loop(_ y: CGFloat, _ height: CGFloat) {
+            let rect = CGRect(x: 14, y: y + 14, width: 60, height: height - 28)
+            c.addPath(CGPath(roundedRect: rect, cornerWidth: 30, cornerHeight: 30, transform: nil))
+            c.strokePath()
+        }
+        func start(_ x: CGFloat, _ y: CGFloat) { c.move(to: CGPoint(x: x, y: y)) }
+        func line(_ x: CGFloat, _ y: CGFloat) { c.addLine(to: CGPoint(x: x, y: y)) }
+        func bend(_ x: CGFloat, _ y: CGFloat, _ a: CGFloat, _ b: CGFloat, _ d: CGFloat, _ e: CGFloat) {
+            c.addCurve(to: CGPoint(x: x, y: y), control1: CGPoint(x: a, y: b), control2: CGPoint(x: d, y: e))
+        }
+        func crown() {
+            start(15, 57)
+            line(15, 43)
+            bend(72, 43, 15, 5, 72, 5)
+        }
+        func lower() {
+            line(74, 153)
+            bend(14, 153, 74, 193, 14, 193)
+            line(14, 139)
+        }
+        switch digit {
+        case ":":
+            for y in [CGFloat(31), 132] { c.fillEllipse(in: CGRect(x: 0, y: y, width: 34, height: 34)) }
+        case "0":
+            loop(0, 198)
+        case "1":
+            block(28, 2, 29, 194)
+            start(0, 27)
+            bend(33, 2, 0, 23, 26, 2)
+            line(36, 27)
+            line(7, 49)
+            bend(0, 46, 3, 52, 0, 51)
+            c.fillPath()
+        case "2":
+            crown()
+            line(72, 58)
+            bend(14, 162, 72, 91, 14, 120)
+            line(14, 183)
+            c.strokePath()
+            block(0.5, 169, 86, 27)
+            block(1.5, 42, 27, 17)
+        case "3":
+            crown()
+            line(72, 65)
+            bend(42, 96, 72, 86, 61, 96)
+            line(33, 96)
+            line(42, 96)
+            bend(74, 129, 63, 96, 74, 107)
+            lower()
+            c.strokePath()
+            block(29, 84, 23, 24)
+            block(1.5, 42, 27, 19)
+            block(0.5, 135, 27, 20)
+        case "4":
+            start(63, 19)
+            line(14, 119)
+            line(14, 136)
+            line(87, 136)
+            c.strokePath()
+            block(49, 2, 27, 194)
+            block(61, 123, 27, 26)
+        case "5":
+            block(2, 2, 80, 26)
+            start(16, 15)
+            line(15, 91)
+            bend(74, 112, 38, 67, 74, 76)
+            lower()
+            c.strokePath()
+            block(0.5, 134, 27, 20)
+        case "6", "9":
+            c.saveGState()
+            if digit == "9" { c.translateBy(x: 88, y: 198); c.scaleBy(x: -1, y: -1) }
+            loop(80, 118)
+            start(14, 125)
+            line(14, 45)
+            bend(73, 45, 14, 4, 73, 4)
+            line(73, 58)
+            c.strokePath()
+            block(59.5, 42, 27, 19)
+            c.restoreGState()
+        case "7":
+            block(0, 2, 81, 26)
+            start(67, 16)
+            line(67, 28)
+            line(24, 192)
+            c.strokePath()
+            start(10, 190)
+            line(38, 190)
+            bend(32, 196, 37, 195, 36, 196)
+            line(15, 196)
+            bend(10, 190, 11, 196, 9, 195)
+            c.fillPath()
+        default:
+            loop(0, 110)
+            loop(84, 114)
+        }
     }
 }

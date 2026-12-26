@@ -43,7 +43,8 @@ struct LCHomeDragSite {
     let turnPage: (Int) -> Void
     let receive: ([String], LCHomeDrop) -> String?
     var widget: LCHomeWidget? = nil
-    var positionWidget: ((LCHomeWidget?, Bool) -> Void)? = nil
+    var widgetPeers: [LCHomeWidget] = []
+    var positionWidget: ((LCHomeWidget?, String?, Bool) -> Void)? = nil
 }
 
 // A single long press owns the whole interaction. Movement commits to dragging,
@@ -345,13 +346,14 @@ struct LCHomeEditingTile: ViewModifier {
     @Environment(\.layoutDirection) private var direction
 
     func body(content: Content) -> some View {
-        let moving = editing && flow.lifted == nil && !reduceMotion && scene == .active
+        let hidden = flow.lifted == id || flow.grouping == id || flow.stacked.contains(id)
+        let moving = editing && !hidden && !reduceMotion && scene == .active
         let seed = UInt(bitPattern: id.hashValue)
         let delta = flow.offsets[id] ?? .zero
         let diameter = max(18, min(24, size * 0.38))
         let tile = content
             .overlay(alignment: .top) {
-                if editing, flow.lifted == nil, let minus {
+                if editing, !hidden, let minus {
                     Button(action: minus) {
                         Image(systemName: "minus").font(.system(size: diameter * 0.55, weight: .bold))
                             .foregroundColor(.black).frame(width: diameter, height: diameter)
@@ -359,6 +361,7 @@ struct LCHomeEditingTile: ViewModifier {
                             .frame(width: 38, height: 38).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .allowsHitTesting(flow.lifted == nil)
                     .offset(x: (direction == .rightToLeft ? 1 : -1) * (size / 2 - min(8, size * 0.055)),
                             y: min(8, size * 0.055) - 19)
                     .accessibilityLabel(label)
@@ -371,7 +374,7 @@ struct LCHomeEditingTile: ViewModifier {
             tile.rotationEffect(.degrees(rock.degrees * (size > 100 ? 0.42 : 1)))
                 .offset(y: rock.rise)
         }
-        .opacity(flow.lifted == id || flow.grouping == id || flow.stacked.contains(id) ? 0 : 1)
+        .opacity(hidden ? 0 : 1)
         .offset(delta)
     }
 }
@@ -391,6 +394,9 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
         var exited = false
         var sourcePage = 0
         var proposed: LCHomeWidget?
+        var widgetTarget: String?
+        var stacking: String?
+        var stackWork: DispatchWorkItem?
         var extra = [String]()
         var ids: [String] { [site.id] + extra }
         private let badge = UILabel()
@@ -499,7 +505,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             image.frame = lifted.bounds
             image.contentMode = .scaleAspectFill
             image.layer.cornerCurve = .continuous
-            image.layer.cornerRadius = site.widget == nil ? frame.width * 0.224 : min(frame.width, frame.height) * 0.168
+            image.layer.cornerRadius = site.widget == nil ? frame.width * 0.224 : min(frame.width, frame.height) * LCHomeWidget.corner
             image.clipsToBounds = true
             if let widget = site.widget, !widget.face.isCalendar {
                 let live = LCHomeWidgetControl(frame: image.bounds)
@@ -548,7 +554,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             }
             if !UIAccessibility.isReduceMotionEnabled {
                 UIView.animate(withDuration: 0.14, delay: 0, options: [.allowUserInteraction, .curveEaseOut]) {
-                    let scale: CGFloat = site.widget == nil ? 1.10 : 1.045
+                    let scale: CGFloat = site.widget == nil ? 1.10 : 1.075
                     self.lifted.transform = CGAffineTransform(scaleX: scale, y: scale)
                 }
             }
@@ -758,6 +764,13 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     private var edge = 0
     private var turn: DispatchWorkItem?
     var isDragging: Bool { active != nil }
+
+    func startsInStack(_ point: CGPoint) -> Bool {
+        controls.allObjects.contains { control in
+            guard (control.site?.widget?.count ?? 0) > 1, let window = control.window else { return false }
+            return control.convert(control.bounds, to: window).contains(point)
+        }
+    }
     private let motion = LCHomeMotion()
 
     func pageMoved(ending: Bool = false) {
@@ -843,7 +856,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             if !token.moving && dx * dx + dy * dy >= (editing ? 25 : 81) {
                 token.moving = true
                 if !UIAccessibility.isReduceTransparencyEnabled {
-                    UIView.animate(withDuration: 0.11) { token.lifted.alpha = 0.89 }
+                    UIView.animate(withDuration: 0.11) { token.lifted.alpha = token.site.widget == nil ? 0.965 : 1 }
                 }
                 token.removeEmphasis()
                 flow.lifted = token.site.id
@@ -970,7 +983,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
 
     func cancel() {
         stopLanding()
-        if active?.proposed != nil { active?.site.positionWidget?(nil, false) }
+        if active?.proposed != nil { active?.site.positionWidget?(nil, nil, false) }
         active?.finish(accepted: false, immediately: true)
         reset()
     }
@@ -989,19 +1002,39 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
             let next = LCHomeWidgetGrid.snap(widget, center: center, in: rect, layout: layout,
                                             margin: slots.inset, top: slots.top, page: slots.page, rtl: token.rtl,
                                             previous: token.proposed)
-            if next != token.proposed {
-                token.proposed = next
-                if !commit { token.site.positionWidget?(next, false) }
-            }
             let (w,h) = LCHomeWidgetGrid.span(widget.size, in: layout)
             let spot = LCHomeWidgetGrid.Spot(page: next.page, row: next.row, column: next.column, width: w, height: h)
             let target = spot.frame(in: rect, layout: layout, margin: slots.inset, top: slots.top, rtl: token.rtl)
             token.landing = CGPoint(x: target.midX, y: target.midY)
+            // Measure against the pre-drag layout. A displaced neighbour's
+            // temporary position must never become the next stack target.
+            let peer = token.site.widgetPeers.first { $0.accepts(next) }
+            let candidate = spot.centered(center, in: target, retaining: token.widgetTarget != nil) ? peer?.id : nil
+            let changed = next != token.proposed || candidate != token.widgetTarget
+            token.proposed = next
+            if candidate != token.widgetTarget {
+                token.stackWork?.cancel()
+                token.stackWork = nil
+                token.stacking = nil
+                token.widgetTarget = candidate
+                if let candidate, !commit {
+                    let wait = DispatchWorkItem { [weak self, weak token] in
+                        guard let self, let token, self.active === token,
+                              token.widgetTarget == candidate else { return }
+                        token.stacking = candidate
+                        token.site.positionWidget?(token.proposed, candidate, false)
+                        self.feedback.selectionChanged()
+                    }
+                    token.stackWork = wait
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16, execute: wait)
+                }
+            }
+            if changed && !commit { token.site.positionWidget?(next, token.stacking, false) }
         }
         guard commit else { return }
         let proposal = token.proposed
         reset(commit: proposal != nil, settling: proposal != nil)
-        token.site.positionWidget?(proposal, true)
+        token.site.positionWidget?(proposal, token.stacking, true)
         token.finish(accepted: proposal != nil) { [weak self] in
             guard let self, self.active == nil, self.flow.lifted == widget.id else { return }
             self.flow.lifted = nil
@@ -1011,6 +1044,7 @@ final class LCHomeDrag: NSObject, ObservableObject, UIGestureRecognizerDelegate 
     private func reset(commit: Bool = false, settling: Bool = false, keepStack: Bool = false) {
         cancelTurn()
         active?.exitWork?.cancel()
+        active?.stackWork?.cancel()
         if flow.extracted != nil { flow.extracted = nil }
         if !keepStack && !flow.stacked.isEmpty { flow.stacked = [] }
         clearGroup()

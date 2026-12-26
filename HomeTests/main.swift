@@ -920,6 +920,45 @@ do {
 }
 
 do {
+    let phone = LCHomeLayout(width: 394, height: 640, large: false, names: true)
+    var clock = LCHomeWidget(.cityDigital, column: 2)
+    clock.cityIdentifier = "Europe/Lisbon"
+    let month = LCHomeWidget(.calendar)
+    var moved = clock
+    moved.column = 0
+    let pair = LCHomeWidget.placing(moved, in: [clock, month])
+    precondition(pair[1].id == month.id && pair[1].column == 2 && pair[1].row == 0)
+    precondition(month.accepts(moved) && !month.accepts(month) && !month.accepts(clock))
+    precondition(!month.accepts(LCHomeWidget(.date, size: .medium)))
+    precondition(!month.accepts(LCHomeWidget(.clock, page: 1)))
+    let stack = moved.placing(on: month)
+    precondition(stack.count == 2 && stack.index == 1 && stack.face == .cityDigital)
+    let grid = LCHomeWidgetGrid([stack], layout: phone, itemCount: 19)
+    precondition(grid.reserved == 4 && grid.free(0).prefix(2) == [2,3])
+    let spot = grid.spots[stack.id]!
+    let box = spot.frame(in: CGRect(x: 0, y: 0, width: 430, height: 640),
+                         layout: phone, margin: 18, top: 14, rtl: false)
+    precondition(abs(box.midX - 118) < 1 && abs(box.width - 170) < 2)
+    let edge = CGPoint(x: box.midX + box.width * 0.32, y: box.midY)
+    precondition(!spot.centered(edge, in: box, retaining: false))
+    precondition(spot.centered(edge, in: box, retaining: true))
+    let back = stack.turning(1)
+    precondition(back.face == .calendar && back.cityIdentifier == nil && back.index == 0)
+    precondition(back.turning(-1) == stack && back.turning(1) == stack)
+    precondition(LCHomeWidget.decode(try! JSONEncoder().encode([back])) == [back])
+    let remaining = stack.removingFront(in: [stack])
+    precondition(remaining.count == 1 && remaining[0].face == .calendar && remaining[0].count == 1)
+    let detached = back.removingFront(in: [back], detach: true)
+    precondition(detached.count == 2 && detached[0].cityIdentifier == clock.cityIdentifier)
+    precondition(detached[1].face == .calendar && detached[1].id != detached[0].id)
+    precondition(LCHomeWidgetGrid(detached, layout: phone, itemCount: 19).reserved == 8)
+    var full = stack
+    for _ in 2..<10 { full = full.placing(on: LCHomeWidget(.clock)) }
+    precondition(full.count == 10 && !full.accepts(LCHomeWidget(.simple)))
+    print("OK: widget swaps, stack targets, rotation, city, persistence, split and removal")
+}
+
+do {
     precondition(LCHomeSearchRank.topCount(["Photos", "Phone", "Headphones"], query: "pho") == 2)
     precondition(LCHomeSearchRank.topCount(["Garden", "Glovo"], query: "g") == 1)
     let suite = "HomeHistoryTests." + UUID().uuidString

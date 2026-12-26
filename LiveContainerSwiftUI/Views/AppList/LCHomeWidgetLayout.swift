@@ -27,6 +27,7 @@ struct LCHomeWidget: Identifiable, Codable, Equatable {
         var isCalendar: Bool { self == .calendar || self == .date }
     }
     enum Size: String, Codable, CaseIterable { case small, medium, large }
+    static let corner: CGFloat = 0.139
     static let defaultCity = "America/Los_Angeles"
     static let cities = [defaultCity, "America/New_York", "America/Sao_Paulo", "Atlantic/Azores",
                          "Europe/Lisbon", "Europe/London", "Europe/Madrid", "Europe/Paris",
@@ -41,6 +42,58 @@ struct LCHomeWidget: Identifiable, Codable, Equatable {
     var page: Int
     var column: Int
     var row: Int
+
+    // Keep the grid identity stable as a stack turns. Optional keys allow
+    // v1 widgets to decode without a migration or a second layout store.
+    struct Card: Codable, Equatable {
+        var face: Face
+        var city: String?
+    }
+    var behind: [Card]?
+    var stackIndex: Int?
+    var count: Int { 1 + (behind?.count ?? 0) }
+    var index: Int { min(count - 1, max(0, stackIndex ?? 0)) }
+    private var cards: [Card] { [Card(face: face, city: cityIdentifier)] + (behind ?? []) }
+
+    func turning(_ direction: Int) -> Self {
+        guard count > 1 else { return self }
+        var copy = self
+        var deck = cards
+        if direction > 0 { let first = deck.removeFirst(); deck.append(first) }
+        else { let last = deck.removeLast(); deck.insert(last, at: 0) }
+        copy.face = deck[0].face
+        copy.cityIdentifier = deck[0].city
+        copy.behind = Array(deck.dropFirst())
+        copy.stackIndex = (index + (direction > 0 ? 1 : count - 1)) % count
+        return copy
+    }
+
+    func accepts(_ other: Self) -> Bool {
+        id != other.id && size == other.size && page == other.page &&
+            row == other.row && column == other.column && count + other.count <= 10
+    }
+
+    func placing(on target: Self) -> Self {
+        guard target.accepts(self) else { return self }
+        var result = self
+        result.behind = (behind ?? []) + target.cards
+        result.stackIndex = count + target.count - 1
+        return result
+    }
+
+    // Removing the visible card reveals the next face. Detaching it makes
+    // a separate tile and keeps the remaining stack in its original slot.
+    func removingFront(in widgets: [Self], detach: Bool = false) -> [Self] {
+        let rest = widgets.filter { $0.id != id }
+        guard count > 1 else { return rest }
+        var next = turning(1)
+        next.behind = count == 2 ? nil : Array(cards.dropFirst(2))
+        next.stackIndex = count == 2 ? nil : index % (count - 1)
+        guard detach else { return [next] + rest }
+        var free = Self(face, size: size, page: page, column: column, row: row)
+        free.cityIdentifier = cityIdentifier
+        return [next] + rest + [free]
+    }
 
     init(_ face: Face, size: Size = .small, page: Int = 0, column: Int = 0, row: Int = 0) {
         self.id = "widget/" + UUID().uuidString
@@ -66,7 +119,16 @@ struct LCHomeWidget: Identifiable, Codable, Equatable {
     // Most recent move wins. Resolve collisions from the actual layout on
     // save only. A transient rotation must not rewrite the portrait layout.
     static func placing(_ widget: Self, in widgets: [Self]) -> [Self] {
-        [widget] + widgets.filter { $0.id != widget.id }
+        let origin = widgets.first { $0.id == widget.id }
+        let others = widgets.filter { $0.id != widget.id }.map { peer -> Self in
+            guard let origin, origin.size == widget.size, peer.accepts(widget) else { return peer }
+            var displaced = peer
+            displaced.page = origin.page
+            displaced.row = origin.row
+            displaced.column = origin.column
+            return displaced
+        }
+        return [widget] + others
     }
 }
 
@@ -79,6 +141,12 @@ struct LCHomeWidgetGrid {
         let height: Int
         var cells: Int { width * height }
 
+        func centered(_ point: CGPoint, in frame: CGRect, retaining: Bool) -> Bool {
+            let fraction: CGFloat = retaining ? 0.38 : 0.26
+            return abs(point.x - frame.midX) < fraction * frame.width &&
+                   abs(point.y - frame.midY) < fraction * frame.height
+        }
+
         func indices(columns: Int) -> [Int] {
             (row..<(row + height)).flatMap { r in
                 (column..<(column + width)).map { r * columns + $0 }
@@ -89,8 +157,10 @@ struct LCHomeWidgetGrid {
         // icons. Small and large widgets keep a square face on tall phones.
         func frame(in rect: CGRect, layout: LCHomeLayout, margin: CGFloat, top: CGFloat, rtl: Bool) -> CGRect {
             let step = max(1, rect.width - 2 * margin) / CGFloat(layout.columns)
-            let x = margin + (CGFloat(column) + CGFloat(width) / 2) * step
-            let extensionWidth: CGFloat = width == 2 && layout.columns == 4 ? min(10, step * 0.10) : 0
+            let paired = width == 2 && layout.columns == 4
+            let nudge = paired ? min(1.5, step * 0.015) * (column == 0 ? 1 : -1) : 0
+            let x = margin + (CGFloat(column) + CGFloat(width) / 2) * step + nudge
+            let extensionWidth: CGFloat = paired ? min(11, step * 0.111) : 0
             let cellWidth = CGFloat(width - 1) * step + min(step, layout.icon + extensionWidth)
             let cellHeight = CGFloat(height - 1) * layout.rowHeight + layout.icon
             let h = min(cellWidth, cellHeight)

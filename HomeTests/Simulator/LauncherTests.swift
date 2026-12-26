@@ -720,6 +720,30 @@ final class LauncherTests: XCTestCase {
         picture("HomeDigital")
     }
 
+    func testWidgetStackAndRestore() {
+        start(["-pair"])
+        let clock = control("widget.clock")
+        let month = control("widget.calendar")
+        let target = center(month)
+        let destination = month.frame.midX
+        center(clock).press(forDuration: 0.55, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.54)
+        XCTAssertTrue(control("done").waitForExistence(timeout: 5))
+        center(control("done")).tap()
+        XCTAssertTrue(month.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(clock.frame.midX, destination, accuracy: 3)
+        picture("WidgetStack")
+        clock.swipeUp()
+        XCTAssertTrue(month.waitForExistence(timeout: 5))
+        XCTAssertFalse(control("searchField").exists)
+        app.terminate()
+        start(["-pair", "-restore"])
+        XCTAssertTrue(month.waitForExistence(timeout: 5))
+        XCTAssertFalse(clock.exists)
+        month.swipeDown()
+        XCTAssertTrue(clock.waitForExistence(timeout: 5))
+        XCTAssertFalse(control("searchField").exists)
+    }
+
     func testWidgetPairDragAndRestore() {
         start(["-pair"])
         let clock = control("widget.clock")

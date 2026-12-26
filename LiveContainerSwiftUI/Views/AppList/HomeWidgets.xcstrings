@@ -1,6 +1,29 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "separate": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Out of Stack"
+          }
+        },
+        "pt-PT": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirar da pilha"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retirar da pilha"
+          }
+        }
+      }
+    },
     "add": {
       "extractionState": "manual",
       "localizations": {
