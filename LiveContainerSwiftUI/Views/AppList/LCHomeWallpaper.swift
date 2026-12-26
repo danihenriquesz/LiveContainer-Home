@@ -127,12 +127,25 @@ private enum LCHomePhoto {
 struct LCHomeWallpaperSample {
     let image: UIImage
     let brightness: Double
+    private(set) var folderColor = UIColor(white: 0.55, alpha: 1)
 
     init(_ image: UIImage) {
         // Full-size samples are always prepared off the main thread. The
         // small first frame from ImageIO has already been decoded.
         self.image = image.preparingForDisplay() ?? image
         guard let source = self.image.cgImage else { brightness = 0; return }
+        // Cache a flat, wallpaper-derived colour once per photo. No
+        // live backdrop pass or transparent texture while swiping pages.
+        if let sample = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue) {
+            sample.interpolationQuality = .high
+            sample.draw(source, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            if let bytes = sample.data?.assumingMemoryBound(to: UInt8.self) {
+                folderColor = UIColor(red: CGFloat(bytes[0]) / 255, green: CGFloat(bytes[1]) / 255,
+                                      blue: CGFloat(bytes[2]) / 255, alpha: 1)
+            }
+        }
         let width = CGFloat(source.width)
         let height = CGFloat(source.height)
         let region = CGRect(x: width * 0.41, y: height * 0.69, width: width * 0.18, height: height * 0.18)
@@ -187,6 +200,7 @@ final class LCHomePhotoStore: ObservableObject {
     private var sample: LCHomeWallpaperSample? { full ?? preview }
     var image: UIImage? { sample?.image }
     var brightness: Double { sample?.brightness ?? 0 }
+    var folderColor: UIColor { sample?.folderColor ?? UIColor(white: 0.55, alpha: 1) }
     @Published private(set) var busy = false
     @Published var error: String?
     private var generation = 0

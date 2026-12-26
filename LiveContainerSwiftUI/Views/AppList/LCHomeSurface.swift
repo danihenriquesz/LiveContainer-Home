@@ -22,6 +22,8 @@ struct LCHomeSurface<S: InsettableShape>: View {
         Group {
             if opaque {
                 shape.fill(Color(white: light ? 0.88 : 0.17))
+            } else if role == .folder {
+                if #available(iOS 26.0, *), style == .glass { glass } else { classic }
             } else if style == .glass && (role == .dock || role == .indicator) {
                 LCHomeLens(shape: shape, dock: role == .dock, darkInk: darkInk, contrast: stronger, lean: lean)
             } else if style == .glass {
@@ -45,9 +47,8 @@ struct LCHomeSurface<S: InsettableShape>: View {
         case .dock:
             shape.fill(.ultraThinMaterial).background(shape.fill(Color.black.opacity(0.10)))
         case .folder:
-            shape.fill(.ultraThinMaterial).environment(\.colorScheme, .dark)
-                .overlay(shape.fill(Color.white.opacity(0.06)))
-                .overlay(shape.strokeBorder(.white.opacity(0.13), lineWidth: 0.7))
+            shape.fill(.regularMaterial).environment(\.colorScheme, .dark)
+                .overlay(shape.fill(Color.white.opacity(0.08)))
         case .field:
             shape.fill(.regularMaterial)
         }

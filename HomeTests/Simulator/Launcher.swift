@@ -204,6 +204,13 @@ struct LauncherFixture: App {
             let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             try? FileManager.default.removeItem(at: support.appendingPathComponent("LCHomeAppearance.v1"))
             defaults.removePersistentDomain(forName: Bundle.main.bundleIdentifier!)
+            if CommandLine.arguments.contains("-ranked") {
+                let now = Date()
+                for seconds in [100.0, 60.0, 30.0] {
+                    LCHomeLaunchHistory.record("local/sample2", at: now.addingTimeInterval(-seconds))
+                }
+                LCHomeLaunchHistory.record("local/sample7", at: now)
+            }
             let count = CommandLine.arguments.contains("-many") ? 11 : 2
             let folder = LCHomeFolder(id: "folder/test", name: "Notes & Post",
                                       members: (0..<count).map { "local/sample\($0)" })

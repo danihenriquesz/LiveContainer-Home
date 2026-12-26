@@ -125,7 +125,8 @@ final class LCHomeTrackController: UIViewController, UIGestureRecognizerDelegate
     private func prepare(around center: Int, keeping: Bool = false) {
         guard let input, size.width > 0, size.height > 0 else { return }
         let range = max(0, center - 1)...min(input.count - 1, center + 1)
-        if !keeping {
+        // Long, uninterrupted runs still have a fixed memory ceiling.
+        if !keeping || hosts.count >= 4 {
             for i in hosts.keys.filter({ !range.contains($0) }) {
                 guard let host = hosts.removeValue(forKey: i) else { continue }
                 host.willMove(toParent: nil)
@@ -149,7 +150,8 @@ final class LCHomeTrackController: UIViewController, UIGestureRecognizerDelegate
             }
             let frame = CGRect(x: -offset(CGFloat(i)), y: 0, width: size.width, height: size.height)
             if host.view.frame != frame { host.view.frame = frame }
-            host.view.accessibilityElementsHidden = !input.active || i != selected
+            let hidden = !input.active || i != selected
+            if host.view.accessibilityElementsHidden != hidden { host.view.accessibilityElementsHidden = hidden }
         }
     }
 
@@ -198,11 +200,23 @@ final class LCHomeTrackController: UIViewController, UIGestureRecognizerDelegate
             // The layer model already holds the last destination. A reversal
             // must instead start exactly where the user sees the grid.
             let start = visiblePosition()
-            if coasting { sender.setTranslation(.zero, in: view) }
-            cancelMotion()
             let next = LCHomePan(start: start, count: input.count)
+            // Freeze the presentation position and remove the previous
+            // coast in one transaction. Keep the first pan sample, even
+            // if the gesture interrupted a still-moving page.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            cancelMotion()
+            place(start)
             pan = next
-            prepare(around: next.origin)
+            CATransaction.commit()
+            let lower = max(0, next.origin - 1)
+            let upper = min(input.count - 1, next.origin + 1)
+            if hosts[lower] == nil || hosts[upper] == nil {
+                // Add only a missing neighbour. Defer retirement of the
+                // page just left until the new movement has settled.
+                prepare(around: next.origin, keeping: true)
+            }
         }
         guard let pan else { return }
         let raw = sender.translation(in: view).x

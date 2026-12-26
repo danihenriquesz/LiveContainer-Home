@@ -253,6 +253,17 @@ class LCAppModel: ObservableObject, Hashable {
         hasher.combine(ObjectIdentifier(self))
     }
     
+    @MainActor private func recordHomeLaunch() {
+        guard !uiIsHidden, !appInfo.isHidden else { return }
+        let key: String
+        if let bundle = appInfo.bundleIdentifier(), let path = appInfo.relativeBundlePath {
+            key = "\(bundle):\(path)"
+        } else {
+            key = appInfo.relativeBundlePath ?? bundleIdentifier
+        }
+        LCHomeLaunchHistory.record((uiIsShared ? "shared/" : "local/") + key)
+    }
+
     // You should let LCAppModel.runApp to decide whether to run in multitask mode, but you may override the multitask parameter if necessary
     func runApp(multitask: Bool? = nil, containerFolderName : String? = nil, bundleIdOverride : String? = nil, urlStr : String? = nil, forceJIT: Bool? = nil, homeIcon: LCHomeIcon? = nil) async throws{
         if isAppRunning {
@@ -282,6 +293,7 @@ class LCAppModel: ObservableObject, Hashable {
         if MultitaskManager.isMultitasking() || multitask,
            let currentDataFolder {
             if await bringExistingMultitaskWindowIfNeeded(dataUUID: currentDataFolder, urlScheme: urlStr, homeIcon: homeIcon) {
+                await recordHomeLaunch()
                 return
             }
             // An unattached host is not permission to start a second copy.
@@ -307,7 +319,7 @@ class LCAppModel: ObservableObject, Hashable {
                 ]
             }
             if await UIApplication.shared.canOpenURL(openURLComp.url!) {
-                await UIApplication.shared.open(openURLComp.url!)
+                if await UIApplication.shared.open(openURLComp.url!) { await recordHomeLaunch() }
                 return
             }
         }
@@ -342,7 +354,7 @@ class LCAppModel: ObservableObject, Hashable {
                     launchURLComp.queryItems = queryItems
                     
                     if let url = launchURLComp.url {
-                        await UIApplication.shared.open(url)
+                        if await UIApplication.shared.open(url) { await recordHomeLaunch() }
                     } else {
                         throw "Unable to build URL from launchURLComp???"
                     }
@@ -415,14 +427,21 @@ class LCAppModel: ObservableObject, Hashable {
                     await delegate?.jitLaunch(appName: self.appInfo.displayName(), classicMode: classicMode)
                 }
             }
+            // The JIT prompt clears "selected" on cancellation.
+            if multitask || (delegate != nil && UserDefaults.standard.string(forKey: "selected") != nil) {
+                await recordHomeLaunch()
+            }
         } else if multitask, #available(iOS 16.0, *) {
             try await LCUtils.launchMultitaskGuestApp(appInfo.displayName(), homeIcon: homeIcon)
+            await recordHomeLaunch()
         } else {
             if #available(iOS 26.0, *), FileManager.default.fileExists(atPath: "\(appInfo.bundlePath()!)/Frameworks/MetalANGLE.framework/MetalANGLE") {
                 let fileContents = "\(appInfo.bundlePath()!)/Frameworks/MetalANGLE.framework/MetalANGLE".data(using: .utf8)
                 let fileURL = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0].appendingPathComponent("preloadLibraries.txt")
                 try fileContents?.write(to: fileURL)
             }
+            // A classic handoff can terminate this process synchronously.
+            await recordHomeLaunch()
             LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
         }
         

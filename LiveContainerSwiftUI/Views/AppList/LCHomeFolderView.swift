@@ -25,6 +25,19 @@ enum LCHomeFolderText {
 // The closed folder itself is the drag source. Its nine icon views are also
 // used to build the lifted preview, with no snapshot of a transparent overlay.
 final class LCHomeFolderIcon: LCHomeDragControl {
+    static func tint(_ color: UIColor, dim: Double) -> UIColor {
+        var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        guard color.getRed(&red, green: &green, blue: &blue, alpha: &alpha) else {
+            return UIColor(white: 0.55, alpha: 1)
+        }
+        let luma = red * 0.213 + green * 0.715 + blue * 0.072
+        let strength = CGFloat(1 - min(1, max(0, dim)))
+        func channel(_ c: CGFloat) -> CGFloat {
+            min(1, max(0, 0.25 + (luma * 0.23 + c * 0.39) * strength))
+        }
+        return UIColor(red: channel(red), green: channel(green), blue: channel(blue), alpha: 1)
+    }
+
     private let face = UIView()
     private let thumbnails = (0..<9).map { _ in UIImageView() }
     private(set) var memberCount = 0
@@ -34,10 +47,8 @@ final class LCHomeFolderIcon: LCHomeDragControl {
         super.init(frame: frame)
         face.isUserInteractionEnabled = false
         face.accessibilityElementsHidden = true
-        face.backgroundColor = UIColor(white: 0.85, alpha: 0.32)
         face.layer.cornerCurve = .continuous
-        face.layer.borderWidth = 0.6
-        face.layer.borderColor = UIColor.white.withAlphaComponent(0.26).cgColor
+        face.clipsToBounds = true
         addSubview(face)
         isAccessibilityElement = true
         accessibilityTraits = .button
@@ -57,7 +68,8 @@ final class LCHomeFolderIcon: LCHomeDragControl {
         if face.isHidden != covered { face.isHidden = covered }
     }
 
-    func display(_ images: [UIImage?], count: Int) {
+    func display(_ images: [UIImage?], count: Int, tint: UIColor) {
+        face.backgroundColor = tint
         memberCount = count
         for (i, thumb) in thumbnails.enumerated() {
             let image = i < images.count ? images[i] : nil
@@ -94,6 +106,7 @@ struct LCHomeFolderPreview: UIViewRepresentable {
     let members: [LCHomeItem<LCAppModel>]
     let site: LCHomeDragSite
     @ObservedObject var flow: LCHomeReflow
+    let tint: UIColor
     let pinned: Bool
     let canPin: Bool
     let showDock: Bool
@@ -112,7 +125,7 @@ struct LCHomeFolderPreview: UIViewRepresentable {
         icon.accessibilityLabel = "\(LCHomeFolderText.folder), \(folder.name), \(members.count)"
         icon.accessibilityIdentifier = "home.folder"
         let visible = members.filter { $0.id != flow.extracted && !flow.stacked.contains($0.id) }
-        icon.display(visible.prefix(9).map { $0.model.homeIcon(dark) }, count: visible.count)
+        icon.display(visible.prefix(9).map { $0.model.homeIcon(dark) }, count: visible.count, tint: tint)
         icon.actions = { [weak icon] in
             var actions = [UIAction(title: LCHomeFolderText.rename, image: UIImage(systemName: "pencil")) { [weak icon] _ in
                 icon?.reveal(editing: true)

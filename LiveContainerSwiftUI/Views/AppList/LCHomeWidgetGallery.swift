@@ -13,6 +13,7 @@ struct LCHomeWidgetGallery: View {
     @State private var detail: Bool
     @State private var selected: Int = 0
     @State private var provider: LCHomeWidget.Face
+    @State private var city = LCHomeWidget.defaultCity
     @State private var slide: CGFloat = 0
     @FocusState private var focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -27,22 +28,35 @@ struct LCHomeWidgetGallery: View {
         self.add = add
         _detail = State(initialValue: modifying)
         _provider = State(initialValue: seed.face)
+        _city = State(initialValue: seed.cityIdentifier ?? LCHomeWidget.defaultCity)
         if modifying {
-            let all = Self.choices(seed.face)
+            let all = Self.choices(seed.face, editing: seed)
             _selected = State(initialValue: all.firstIndex { $0.0 == seed.face && $0.1 == seed.size } ?? 0)
         }
     }
 
     private typealias Option = (LCHomeWidget.Face, LCHomeWidget.Size)
-    private static func choices(_ kind: LCHomeWidget.Face) -> [Option] {
-        let faces = LCHomeWidget.Face.allCases.filter { $0.isCalendar == kind.isCalendar }
-        return LCHomeWidget.Size.allCases.flatMap { size in faces.map { ($0, size) } }
+    private static func choices(_ kind: LCHomeWidget.Face, editing original: LCHomeWidget? = nil) -> [Option] {
+        // Keep the ten clock previews in order, even after resizing on Home.
+        var result: [Option]
+        if kind.isCalendar {
+            result = LCHomeWidget.Size.allCases.flatMap { size -> [Option] in [(.calendar, size), (.date, size)] }
+        } else {
+            result = [(.digital, .small), (.clock, .small), (.simple, .small), (.square, .small),
+                      (.cityDigital, .small), (.city, .small), (.citySimple, .small), (.citySquare, .small),
+                      (.world, .small), (.world, .medium)]
+        }
+        if let original, !result.contains(where: { $0.0 == original.face && $0.1 == original.size }) {
+            result.append((original.face, original.size))
+        }
+        return result
     }
 
     private func widget(_ option: Option) -> LCHomeWidget {
         var result = seed
         result.face = option.0
         result.size = option.1
+        result.cityIdentifier = option.0.isCity ? city : nil
         return result
     }
 
@@ -179,7 +193,7 @@ struct LCHomeWidgetGallery: View {
     }
 
     private var carousel: some View {
-        let variants = Self.choices(provider)
+        let variants = Self.choices(provider, editing: modifying ? seed : nil)
         let current = widget(variants[min(selected, variants.count - 1)])
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -195,12 +209,29 @@ struct LCHomeWidgetGallery: View {
                 .accessibilityIdentifier("home.widgetBack")
             }
             .padding(.horizontal, 19)
-            TabView(selection: $selected) {
-                ForEach(variants.indices, id: \.self) { index in
-                    samplePage(widget(variants[index]), active: index == selected).tag(index)
+            if #available(iOS 17, *) {
+                previewStrip(variants)
+            } else {
+                TabView(selection: $selected) {
+                    ForEach(variants.indices, id: \.self) { index in
+                        samplePage(widget(variants[index]), active: index == selected).tag(index)
+                    }
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            if !provider.isCalendar {
+                Picker(LCHomeWidgetText.city, selection: $city) {
+                    ForEach(LCHomeWidget.cities, id: \.self) { zone in
+                        Text(verbatim: LCHomeWidget.cityName(zone)).tag(zone)
+                    }
+                }
+                .pickerStyle(.menu)
+                .tint(.orange)
+                .accessibilityIdentifier("home.chooseCity")
+                .opacity(current.face.isCity ? 1 : 0)
+                .allowsHitTesting(current.face.isCity)
+                .accessibilityHidden(!current.face.isCity)
+            }
             HStack(spacing: 7) {
                 ForEach(variants.indices, id: \.self) { i in
                     Circle().fill(Color.white.opacity(selected == i ? 1 : 0.45)).frame(width: 7, height: 7)
@@ -224,21 +255,49 @@ struct LCHomeWidgetGallery: View {
         .transition(.opacity)
     }
 
-    private func samplePage(_ sample: LCHomeWidget, active: Bool) -> some View {
+    @available(iOS 17, *)
+    private func previewStrip(_ variants: [Option]) -> some View {
+        let selection = Binding<Int?>(get: { selected }, set: { id in
+            if let id, variants.indices.contains(id) { selected = id }
+        })
+        return GeometryReader { space in
+            let width = space.size.width
+            let stride = width * (provider.isCalendar ? 0.91 : 0.625)
+            let inset = (width - stride) / 2
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(spacing: 0) {
+                    ForEach(variants.indices, id: \.self) { index in
+                        let option = variants[index]
+                        samplePage(widget(option), active: selected == index, screen: width)
+                            .frame(width: stride, height: space.size.height)
+                            .id(index)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .safeAreaPadding(.horizontal, inset)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
+            .scrollPosition(id: selection, anchor: .center)
+        }
+    }
+
+    private func samplePage(_ sample: LCHomeWidget, active: Bool, screen: CGFloat? = nil) -> some View {
         GeometryReader { space in
             let compact = space.size.height < 270
-            let w = min(390, max(1, space.size.width - 56))
+            let w = min(390, max(1, (screen ?? space.size.width) - 56))
             let aspect: CGFloat = sample.size == .medium ? 2.13 : 1
             let available = max(30, space.size.height - (compact ? 45 : 116))
-            let width = min(sample.size == .small ? w * 0.48 : w, available * aspect)
+            let wide = sample.face.isCalendar ? w : min(w, (screen ?? space.size.width) * 0.80)
+            let width = min(sample.size == .small ? w * 0.48 : wide, available * aspect)
             VStack(spacing: 8) {
                 Text(verbatim: sample.face.title).font(compact ? .headline : .title2.bold())
+                    .lineLimit(1).minimumScaleFactor(0.7).padding(.top, compact ? 0 : 14)
                 if !compact {
                     Text(verbatim: sample.face.detail).font(.subheadline).foregroundColor(.secondary)
                         .multilineTextAlignment(.center).padding(.horizontal, 24)
                 }
                 Spacer(minLength: 0)
-                LCHomeWidgetArt(face: sample.face, site: modifying ? nil : site(sample), live: active,
+                LCHomeWidgetArt(face: sample.face, city: sample.cityIdentifier, site: modifying || !active ? nil : site(sample), live: active,
                                 identifier: active ? "home.widgetPreview" : "")
                     .frame(width: width, height: width / aspect)
                     .shadow(color: .black.opacity(0.3), radius: 16, y: 7)

@@ -152,6 +152,45 @@ struct LCHomeItem<Model>: Identifiable {
     let id: String
 }
 
+// A rolling week, measured at the instant Spotlight opens. Never include a
+// display name, search string, URL or the name of a data container.
+enum LCHomeLaunchHistory {
+    private static let key = "LCHomeLaunches.v1"
+    static let week: TimeInterval = 7 * 24 * 60 * 60
+
+    private static func recent(at time: TimeInterval, defaults: UserDefaults) -> [String: [TimeInterval]] {
+        let saved = defaults.dictionary(forKey: key) as? [String: [TimeInterval]] ?? [:]
+        var result: [String: [TimeInterval]] = [:]
+        for (id, dates) in saved {
+            let recent = dates.filter { $0 > time - week && $0 <= time }
+            if !recent.isEmpty { result[id] = recent }
+        }
+        return result
+    }
+
+    static func record(_ id: String, at date: Date = Date(), defaults: UserDefaults = .standard) {
+        let time = date.timeIntervalSince1970
+        guard !id.isEmpty, time.isFinite else { return }
+        var entries = recent(at: time, defaults: defaults)
+        entries[id, default: []].append(time)
+        defaults.set(entries, forKey: key)
+    }
+
+    static func suggestions<Model>(_ visible: [LCHomeItem<Model>], at date: Date = Date(),
+                                   defaults: UserDefaults = .standard) -> [LCHomeItem<Model>] {
+        let entries = recent(at: date.timeIntervalSince1970, defaults: defaults)
+        let order = visible.indices.sorted { lhs, rhs in
+            let a = entries[visible[lhs].id] ?? []
+            let b = entries[visible[rhs].id] ?? []
+            if a.count != b.count { return a.count > b.count }
+            let left = a.max() ?? 0
+            let right = b.max() ?? 0
+            return left == right ? lhs < rhs : left > right
+        }
+        return order.prefix(8).map { visible[$0] }
+    }
+}
+
 // A folder owns references to installations, never paths to their data containers.
 // Its first member anchors the folder to the drop target in the user's sort order.
 struct LCHomeFolder: Codable, Equatable, Identifiable {
@@ -243,9 +282,9 @@ enum LCHomeFolderMotion {
         let w = box.width
         let i = min(8, max(0, index))
         let col = rtl ? 2 - i % 3 : i % 3
-        return CGRect(x: box.minX + w * (0.095 + 0.285 * CGFloat(col)),
-                      y: box.minY + w * (0.095 + 0.285 * CGFloat(i / 3)),
-                      width: w * 0.24, height: w * 0.24)
+        return CGRect(x: box.minX + w * (0.1484375 + 0.25 * CGFloat(col)),
+                      y: box.minY + w * (0.1484375 + 0.25 * CGFloat(i / 3)),
+                      width: w * 0.203125, height: w * 0.203125)
     }
 
     // Center entry and escape have distinct radii. A few points of hand
@@ -325,10 +364,10 @@ struct LCHomeSlots {
     // After committing a group the source vanishes and later cells close
     // the gap. Start every surviving sibling at its *displayed* location,
     // including the fixed commands, then spring its offset back to zero.
-    func groupOffsets(displayed: [String], source: String, target: String, earlier: Bool,
+    func groupOffsets(displayed: [String], source: String, target: String, stacked: Set<String> = [], earlier: Bool,
                       in rect: CGRect, rtl: Bool) -> [String: CGSize] {
         let before = displayed + suffix
-        let after = ids.filter { $0 != source } + suffix
+        let after = ids.filter { $0 != source && !stacked.contains($0) } + suffix
         var result: [String: CGSize] = [:]
         for (i, id) in after.enumerated() where id != target {
             let j = i - (earlier ? 1 : 0)

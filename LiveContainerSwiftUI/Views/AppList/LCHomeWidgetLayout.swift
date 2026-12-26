@@ -5,13 +5,37 @@ import Foundation
 import CoreGraphics
 #endif
 
+// All three hands share a sample of civil time. Absolute phases survive
+// a missing frame, a suspended scene, and a change of time zone.
+struct LCHomeClockPhase {
+    let second: CGFloat
+    let minute: CGFloat
+    let hour: CGFloat
+
+    init(_ date: Date, calendar: Calendar) {
+        let local = calendar.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
+        second = CGFloat(local.second ?? 0) + CGFloat(local.nanosecond ?? 0) / 1_000_000_000
+        minute = CGFloat(local.minute ?? 0) + second / 60
+        hour = CGFloat((local.hour ?? 0) % 12) + minute / 60
+    }
+}
+
 struct LCHomeWidget: Identifiable, Codable, Equatable {
     enum Face: String, Codable, CaseIterable {
-        case clock, simple, digital, world, calendar, date
+        case clock, simple, square, digital, city, citySimple, citySquare, cityDigital, world, calendar, date
+        var isCity: Bool { self == .city || self == .citySimple || self == .citySquare || self == .cityDigital }
         var isCalendar: Bool { self == .calendar || self == .date }
     }
     enum Size: String, Codable, CaseIterable { case small, medium, large }
+    static let defaultCity = "America/Los_Angeles"
+    static let cities = [defaultCity, "America/New_York", "America/Sao_Paulo", "Atlantic/Azores",
+                         "Europe/Lisbon", "Europe/London", "Europe/Madrid", "Europe/Paris",
+                         "Asia/Dubai", "Asia/Kolkata", "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney"]
+    static func cityName(_ zone: String) -> String {
+        String(zone.split(separator: "/").last ?? "").replacingOccurrences(of: "_", with: " ")
+    }
     let id: String
+    var cityIdentifier: String?
     var face: Face
     var size: Size
     var page: Int
@@ -66,7 +90,8 @@ struct LCHomeWidgetGrid {
         func frame(in rect: CGRect, layout: LCHomeLayout, margin: CGFloat, top: CGFloat, rtl: Bool) -> CGRect {
             let step = max(1, rect.width - 2 * margin) / CGFloat(layout.columns)
             let x = margin + (CGFloat(column) + CGFloat(width) / 2) * step
-            let cellWidth = CGFloat(width - 1) * step + min(step, layout.icon)
+            let extensionWidth: CGFloat = width == 2 && layout.columns == 4 ? 3 : 0
+            let cellWidth = CGFloat(width - 1) * step + min(step, layout.icon + extensionWidth)
             let cellHeight = CGFloat(height - 1) * layout.rowHeight + layout.icon
             let h = min(cellWidth, cellHeight)
             let w = width == height ? h : cellWidth
@@ -152,16 +177,24 @@ struct LCHomeWidgetGrid {
     }
 
     static func snap(_ widget: LCHomeWidget, center: CGPoint, in rect: CGRect, layout: LCHomeLayout,
-                     margin: CGFloat, top: CGFloat, page: Int, rtl: Bool) -> LCHomeWidget {
+                     margin: CGFloat, top: CGFloat, page: Int, rtl: Bool,
+                     previous: LCHomeWidget? = nil) -> LCHomeWidget {
         var result = widget
         let (w, h) = span(widget.size, in: layout)
         let step = max(1, rect.width - 2 * margin) / CGFloat(layout.columns)
         let x = (rtl ? rect.maxX - center.x : center.x - rect.minX) - margin
         let y = center.y - rect.minY - top - layout.icon / 2
-        let column = (x / step - CGFloat(w) / 2).rounded()
-        let row = (y / layout.rowHeight - CGFloat(h - 1) / 2).rounded()
-        result.column = min(layout.columns - w, max(0, Int(column)))
-        result.row = min(layout.rows - h, max(0, Int(row)))
+        // Keep the preview still across small reversals at the half-cell
+        // line. Do not retain coordinates when crossing to another page.
+        let samePage = previous?.id == widget.id && previous?.page == page
+        func nearest(_ coordinate: CGFloat, _ old: Int?) -> Int {
+            if samePage, let old, abs(coordinate - CGFloat(old)) < 0.58 { return old }
+            return Int(coordinate.rounded())
+        }
+        let column = nearest(x / step - CGFloat(w) / 2, previous?.column)
+        let row = nearest(y / layout.rowHeight - CGFloat(h - 1) / 2, previous?.row)
+        result.column = min(layout.columns - w, max(0, column))
+        result.row = min(layout.rows - h, max(0, row))
         result.page = page
         return result
     }

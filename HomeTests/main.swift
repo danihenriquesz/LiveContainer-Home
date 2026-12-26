@@ -832,6 +832,13 @@ do {
     precondition(list == [moved, month, big])
     let data = try! JSONEncoder().encode(list + [clock])
     precondition(LCHomeWidget.decode(data) == list)
+    // Old saves omit the optional city entirely. New city faces keep their
+    // selected time zone and widget identity through edit, save and restore.
+    var city = LCHomeWidget(.citySquare)
+    city.cityIdentifier = "Atlantic/Azores"
+    let combined = try! JSONEncoder().encode([city] + list)
+    precondition(LCHomeWidget.decode(combined) == [city] + list)
+    precondition(LCHomeWidget.cities.allSatisfy { TimeZone(identifier: $0) != nil })
     precondition(LCHomeWidget.decode(Data("broken".utf8)).isEmpty)
     var cases = 0
     for width: CGFloat in [65, 165, 296, 351, 390, 630, 975] {
@@ -871,4 +878,75 @@ do {
         }
     }
     print("OK: \(cases) widget layouts, app and command coverage, RTL drag targets and persistence")
+}
+
+do {
+    let layout = LCHomeLayout(width: 360, height: 600, large: false, names: true)
+    let widget = LCHomeWidget(.square)
+    let rect = CGRect(x: 0, y: 0, width: 360, height: 600)
+    func move(_ delta: CGFloat, from old: LCHomeWidget, page: Int = 0, rtl: Bool = false) -> LCHomeWidget {
+        let offset = 90 * (1 + delta)
+        let center = CGPoint(x: rtl ? 360 - offset : offset, y: layout.icon / 2 + layout.rowHeight * (0.5 + delta))
+        return LCHomeWidgetGrid.snap(widget, center: center, in: rect, layout: layout,
+                                     margin: 0, top: 0, page: page, rtl: rtl, previous: old)
+    }
+    for rtl in [true, false] {
+        precondition(move(0.54, from: widget, rtl: rtl) == widget)
+        let advanced = move(0.61, from: widget, rtl: rtl)
+        precondition(advanced.column == 1 && advanced.row == 1)
+        precondition(move(0.46, from: advanced, rtl: rtl) == advanced)
+        precondition(move(0.39, from: advanced, rtl: rtl) == widget)
+        precondition(move(0.54, from: widget, page: 1, rtl: rtl).column == 1)
+    }
+    print("OK: widget jitter rejection in both directions and across pages")
+}
+
+do {
+    let suite = "HomeHistoryTests." + UUID().uuidString
+    let store = UserDefaults(suiteName: suite)!
+    defer { store.removePersistentDomain(forName: suite) }
+    let all = (0..<11).map { LCHomeItem(model: $0, id: "local/\($0)") }
+    let now = Date(timeIntervalSince1970: 1_798_000_000)
+    func add(_ id: String, _ ago: Double) {
+        LCHomeLaunchHistory.record(id, at: now.addingTimeInterval(-ago), defaults: store)
+    }
+    func order(_ date: Date) -> [Int] {
+        LCHomeLaunchHistory.suggestions(all, at: date, defaults: store).map(\.model)
+    }
+    precondition(order(now) == Array(0...7))
+    let week = LCHomeLaunchHistory.week
+    add("local/10", week)
+    add("local/9", week - 1)
+    add("local/8", 80)
+    add("local/9", 60)
+    add("local/8", 40)
+    add("local/3", 5)
+    add("shared/10", 2)
+    add("shared/10", 1)
+    precondition(order(now) == [8, 9, 3, 0, 1, 2, 4, 5])
+    precondition(order(now.addingTimeInterval(1)) == [8, 3, 9, 0, 1, 2, 4, 5])
+    add("local/6", -20)
+    precondition(order(now) == [8, 3, 9, 0, 1, 2, 4, 5])
+    precondition(order(now.addingTimeInterval(week + 25)) == Array(0...7))
+    precondition(LCHomeLaunchHistory.suggestions(Array(all.prefix(3)), at: now, defaults: store).count == 3)
+    print("OK: eight suggestions, exact 168-hour boundary, clock changes, privacy, recency and stable ties")
+}
+
+do {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(secondsFromGMT: 0)!
+    let noon = Date(timeIntervalSince1970: 43200)
+    let before = LCHomeClockPhase(noon.addingTimeInterval(-0.25), calendar: cal)
+    let after = LCHomeClockPhase(noon.addingTimeInterval(0.25), calendar: cal)
+    precondition(abs(before.second - 59.75) < 0.00001 && abs(after.second - 0.25) < 0.00001)
+    precondition(before.minute > 59.99 && after.minute < 0.01)
+    precondition(before.hour > 11.99 && after.hour < 0.01)
+    for hz in [60, 90, 120] {
+        for i in 0..<(hz * 60) {
+            let time = Double(i) / Double(hz)
+            let sample = LCHomeClockPhase(noon.addingTimeInterval(time), calendar: cal)
+            precondition(abs(Double(sample.second) - time) < 0.00001)
+        }
+    }
+    print("OK: fractional hand phases at 60/90/120 Hz and simultaneous noon rollover")
 }
